@@ -12,7 +12,7 @@
     <script defer src="/js/app.js"></script>
     <script defer src="/vendor/alpine.min.js"></script>
 </head>
-<body class="bg-canvas font-sans text-slate-800 antialiased" x-data="shopApp()" :class="{ 'receipt-open': isReceiptOpen }">
+<body class="bg-canvas font-sans text-slate-800 antialiased" x-data="shopApp()" :class="{ 'receipt-open': isReceiptOpen, 'slip-open': isSlipOpen }">
 
     <!-- ================= LOGIN / RESET PAGE ================= -->
     <template x-if="!isLoggedIn">
@@ -331,7 +331,7 @@
                                 <a href="#/reports/sales" class="nb-kpi-card is-green">
                                     <span class="nb-kpi-card-label">আজকের বিক্রি</span>
                                     <strong class="nb-kpi-card-value" x-text="fmt(todaysRevenue)"></strong>
-                                    <span class="nb-kpi-card-sub"><span x-text="bn(todaysSales.length)"></span>টি মেমো<span x-show="todaysReturns > 0" x-cloak> · ফেরত −<span x-text="fmt(todaysReturns)"></span></span><span x-show="dueCollectedToday > 0" x-cloak> · বাকি আদায় <span x-text="fmt(dueCollectedToday)"></span></span></span>
+                                    <span class="nb-kpi-card-sub"><span x-text="bn(todaysSales.length)"></span>টি মেমো<span x-show="todaysReturns > 0" x-cloak> · ফেরত −<span x-text="fmt(todaysReturns)"></span></span><span x-show="dueCollectedToday > 0" x-cloak> · বাকি আদায় <span x-text="fmt(dueCollectedToday)"></span></span><span x-show="installmentCollectedToday > 0" x-cloak> · কিস্তি আদায় <span x-text="fmt(installmentCollectedToday)"></span></span></span>
                                     <span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">🛒</span>
                                 </a>
                                 <a href="#/sales" @click="setDateRange('all')" class="nb-kpi-card is-blue">
@@ -754,12 +754,12 @@
                                     <div class="nb-card-head"><h2 class="nb-card-title"><span class="nb-title-icon nb-emoji bg-[#ede9fe]" aria-hidden="true">👤</span>কাস্টমার</h2></div>
                                     <div class="nb-card-body space-y-3.5">
                                         <div>
-                                            <label for="sale-customer" class="nb-label">নাম <span class="nb-opt">(ঐচ্ছিক)</span></label>
+                                            <label for="sale-customer" class="nb-label" :class="isInstallmentSale && 'nb-req'">নাম <span class="nb-opt" x-show="!isInstallmentSale">(ঐচ্ছিক)</span></label>
                                             <input id="sale-customer" type="text" x-model="sale.customer_name" placeholder="যেমন: রহিম মিয়া"
                                                    @keydown.enter.prevent class="nb-input">
                                         </div>
                                         <div>
-                                            <label for="sale-contact" class="nb-label">মোবাইল নং <span class="nb-opt">(ঐচ্ছিক)</span></label>
+                                            <label for="sale-contact" class="nb-label" :class="isInstallmentSale && 'nb-req'">মোবাইল নং <span class="nb-opt" x-show="!isInstallmentSale">(ঐচ্ছিক)</span></label>
                                             <input id="sale-contact" type="tel" inputmode="tel" x-model="sale.customer_contact" placeholder="যেমন: 01712345678"
                                                    @keydown.enter.prevent @change="fillSaleCustomerName()" class="nb-input">
                                         </div>
@@ -786,6 +786,13 @@
                                 <div class="nb-card">
                                     <div class="nb-card-head"><h2 class="nb-card-title"><span class="nb-title-icon nb-emoji bg-[#dcfce7]" aria-hidden="true">💳</span>পেমেন্ট</h2></div>
                                     <div class="nb-card-body space-y-3.5">
+                                        <!-- নগদ or কিস্তি. কিস্তি keeps the cart's prices as the cash price
+                                             and adds the instalment plan below; the extra charged over
+                                             the cash price counts as profit. -->
+                                        <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="বিক্রির ধরন">
+                                            <button type="button" @click="sale.mode = 'cash'" class="nb-chip justify-center" :aria-pressed="sale.mode === 'cash'">💵 নগদ</button>
+                                            <button type="button" @click="sale.mode = 'installment'" class="nb-chip justify-center" :aria-pressed="sale.mode === 'installment'">📅 কিস্তি</button>
+                                        </div>
                                         <!-- No Time field: the server stamps the time of sale on save, so
                                              it can never be the stale value a pre-filled input would hold. -->
                                         <div>
@@ -819,13 +826,66 @@
                                                         class="nb-btn nb-btn-secondary shrink-0" title="ভাংতি বাদ — ১০১০ → ১০০০">ভাংতি বাদ দিন</button>
                                             </div>
                                         </div>
+                                        <!-- The instalment plan. Every box has a sensible blank: the cash
+                                             price, a worked-out monthly figure, the sale date and its day. -->
+                                        <div class="space-y-3 rounded-[14px] border border-amber-200 bg-amber-50/50 p-3" x-show="isInstallmentSale" x-cloak>
+                                            <div class="grid grid-cols-2 gap-2.5">
+                                                <div class="col-span-2">
+                                                    <label for="inst-total" class="nb-label">কিস্তির মোট দাম</label>
+                                                    <input id="inst-total" type="number" min="0" step="0.01" inputmode="decimal" x-model="sale.inst_total"
+                                                           @keydown.enter.prevent :placeholder="cart.length ? fmtNum(salePayable) + ' (নগদ দাম)' : 'নগদ দাম'" class="nb-input tabular-nums">
+                                                    <p class="mt-1 text-xs text-slate-500" x-show="instExtra > 0" x-cloak>
+                                                        নগদ দামের চেয়ে বেশি <strong class="tabular-nums text-green-700" x-text="fmt(instExtra)"></strong> — লাভ হিসেবে গোনা হবে।
+                                                    </p>
+                                                </div>
+                                                <div>
+                                                    <label for="inst-down" class="nb-label">ডাউন পেমেন্ট</label>
+                                                    <input id="inst-down" type="number" min="0" step="0.01" inputmode="decimal" x-model="sale.inst_down"
+                                                           @keydown.enter.prevent placeholder="0" class="nb-input tabular-nums">
+                                                </div>
+                                                <div>
+                                                    <label for="inst-months" class="nb-label">কত মাস</label>
+                                                    <input id="inst-months" type="number" min="1" max="60" step="1" x-model="sale.inst_months"
+                                                           @keydown.enter.prevent class="nb-input tabular-nums">
+                                                </div>
+                                                <div>
+                                                    <label for="inst-monthly" class="nb-label">মাসিক কিস্তি</label>
+                                                    <input id="inst-monthly" type="number" min="0" step="0.01" inputmode="decimal" x-model="sale.inst_monthly"
+                                                           @keydown.enter.prevent :placeholder="fmtNum(instMonthlyAuto)" class="nb-input tabular-nums">
+                                                </div>
+                                                <div>
+                                                    <label for="inst-day" class="nb-label">প্রতি মাসের তারিখ</label>
+                                                    <input id="inst-day" type="number" min="1" max="31" step="1" x-model="sale.inst_due_day"
+                                                           @keydown.enter.prevent :placeholder="bn(instDueDay)" class="nb-input tabular-nums">
+                                                </div>
+                                                <div class="col-span-2">
+                                                    <label for="inst-start" class="nb-label">কিস্তি শুরুর মাস <span class="nb-opt">(প্রথম কিস্তি এর পরের মাসে)</span></label>
+                                                    <input id="inst-start" type="date" x-model="sale.inst_start" @keydown.enter.prevent class="nb-input">
+                                                </div>
+                                                <div>
+                                                    <label for="inst-gname" class="nb-label">জামিনদার <span class="nb-opt">(ঐচ্ছিক)</span></label>
+                                                    <input id="inst-gname" type="text" x-model="sale.guarantor_name" @keydown.enter.prevent class="nb-input">
+                                                </div>
+                                                <div>
+                                                    <label for="inst-gphone" class="nb-label">জামিনদারের মোবাইল</label>
+                                                    <input id="inst-gphone" type="tel" inputmode="tel" x-model="sale.guarantor_contact" @keydown.enter.prevent class="nb-input">
+                                                </div>
+                                            </div>
+                                            <p class="text-xs text-slate-600" x-show="cart.length && !instError" x-cloak>
+                                                <span class="tabular-nums" x-text="bn(instMonths)"></span>টি কিস্তি,
+                                                <span class="tabular-nums" x-text="instLast !== instMonthly ? bn(instMonths - 1) + 'টি ' + fmt(instMonthly) + ' করে, শেষটি ' + fmt(instLast) : fmt(instMonthly) + ' করে'"></span>।
+                                                প্রথম কিস্তি <strong class="tabular-nums" x-text="fmtDateDMY(instFirstDate)"></strong>,
+                                                শেষ <strong class="tabular-nums" x-text="fmtDateDMY(instLastDate)"></strong>।
+                                            </p>
+                                            <p class="nb-note is-danger" x-show="instError" x-cloak x-text="instError"></p>
+                                        </div>
                                         <!-- A customer who already owes on earlier receipts, found by
                                              phone or name the way the Customers page finds them. The
                                              receipt prints it as Previous Balance. -->
-                                        <p class="nb-note is-danger" x-show="salePreviousDue > 0" x-cloak>
+                                        <p class="nb-note is-danger" x-show="salePreviousDue > 0 && !isInstallmentSale" x-cloak>
                                             এই কাস্টমারের আগের বাকি: <strong class="tabular-nums" x-text="fmt(salePreviousDue)"></strong>। এই বিক্রির চেয়ে বেশি টাকা নিলে তা আগে পুরোনো বাকি শোধ করবে।
                                         </p>
-                                        <div>
+                                        <div x-show="!isInstallmentSale">
                                             <label for="sale-paid" class="nb-label">
                                                 <span x-text="salePreviousDue > 0 ? 'নেওয়া হয়েছে' : 'পরিশোধ'"></span>
                                                 <span class="nb-opt">(খালি রাখলে = পুরো টাকা)</span>
@@ -856,11 +916,18 @@
                                                 <span class="opacity-90">ছাড়</span>
                                                 <span class="font-semibold tabular-nums" x-text="'−' + fmt(saleRoundOff)"></span>
                                             </div>
-                                            <div class="relative z-[1] mt-2 flex items-center justify-between gap-2" x-show="saleDue > 0" x-cloak>
+                                            <template x-if="isInstallmentSale">
+                                                <div class="relative z-[1] mt-2 space-y-1 text-xs">
+                                                    <div class="flex items-center justify-between gap-2"><span class="opacity-90">কিস্তির মোট দাম</span><span class="font-semibold tabular-nums" x-text="fmt(instTotal)"></span></div>
+                                                    <div class="flex items-center justify-between gap-2"><span class="opacity-90">এখন নেওয়া হবে (ডাউন পেমেন্ট)</span><span class="font-semibold tabular-nums" x-text="fmt(instDown)"></span></div>
+                                                    <div class="flex items-center justify-between gap-2"><span class="opacity-90">কিস্তিতে বাকি</span><span class="rounded-full bg-white px-2.5 py-0.5 font-bold text-amber-700 tabular-nums" x-text="fmt(instRest)"></span></div>
+                                                </div>
+                                            </template>
+                                            <div class="relative z-[1] mt-2 flex items-center justify-between gap-2" x-show="saleDue > 0 && !isInstallmentSale" x-cloak>
                                                 <span class="text-xs opacity-90">এই পেমেন্টের পর বাকি</span>
                                                 <span class="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-red-700 tabular-nums" x-text="fmt(saleDue)"></span>
                                             </div>
-                                            <div class="relative z-[1] mt-2 flex items-center justify-between gap-2" x-show="salePreviousDue > 0" x-cloak>
+                                            <div class="relative z-[1] mt-2 flex items-center justify-between gap-2" x-show="salePreviousDue > 0 && !isInstallmentSale" x-cloak>
                                                 <span class="text-xs opacity-90">এই বিক্রির পর কাস্টমারের মোট বাকি</span>
                                                 <span class="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold tabular-nums"
                                                       :class="saleCurrentBalance > 0 ? 'text-red-700' : 'text-green-700'" x-text="fmt(saleCurrentBalance)"></span>
@@ -868,7 +935,7 @@
                                         </div>
 
                                         <button type="submit" :disabled="savingSale" class="nb-btn nb-btn-primary nb-btn-lg w-full">
-                                            <span x-text="savingSale ? 'সেভ হচ্ছে…' : (cart.length > 1 ? 'সেভ করে মেমো তৈরি (' + bn(cart.length) + 'টি পণ্য)' : 'সেভ করে মেমো তৈরি')"></span>
+                                            <span x-text="savingSale ? 'সেভ হচ্ছে…' : isInstallmentSale ? 'কিস্তিতে বিক্রি সেভ করুন' : (cart.length > 1 ? 'সেভ করে মেমো তৈরি (' + bn(cart.length) + 'টি পণ্য)' : 'সেভ করে মেমো তৈরি')"></span>
                                         </button>
                                     </div>
                                 </div>
@@ -1321,9 +1388,9 @@
                                             <button type="button" @click="printReceipt(inv)" class="nb-btn nb-btn-secondary h-10">প্রিন্ট</button>
                                             <button type="button" @click="openPayment(inv)" class="nb-btn col-span-2 h-10"
                                                     :class="isInvoiceDue(inv) ? 'nb-btn-danger-soft' : 'nb-btn-secondary'">
-                                                <span x-text="isInvoiceDue(inv) ? 'টাকা নিন — বাকি ' + fmt(invoiceDue(inv)) : (isAdmin ? 'মেমো এডিট' : 'পেমেন্ট')"></span>
+                                                <span x-text="inv.plan ? 'কিস্তির খাতা' : isInvoiceDue(inv) ? 'টাকা নিন — বাকি ' + fmt(invoiceDue(inv)) : (isAdmin ? 'মেমো এডিট' : 'পেমেন্ট')"></span>
                                             </button>
-                                            <button type="button" @click="openReturn(inv)" x-show="!invoiceFullyReturned(inv)" x-cloak class="nb-btn nb-btn-secondary h-10">পণ্য ফেরত</button>
+                                            <button type="button" @click="openReturn(inv)" x-show="!inv.plan && !invoiceFullyReturned(inv)" x-cloak class="nb-btn nb-btn-secondary h-10">পণ্য ফেরত</button>
                                             <button type="button" @click="openClaim(inv)" x-show="invoiceClaimable(inv)" x-cloak class="nb-btn nb-btn-secondary h-10">ওয়ারেন্টি</button>
                                         </div>
                                     </div>
@@ -1692,10 +1759,22 @@
                             <div class="nb-page-titles">
                                 <span class="nb-page-icon nb-emoji" aria-hidden="true" x-text="pageEmoji('collections')"></span>
                                 <div>
-                                    <h1 id="h-collections" class="nb-page-title">বাকি আদায়</h1>
-                                    <p class="nb-page-desc">আগের মেমোর বাকি টাকা আদায় — কে দিল, কোন মেমোর, কে নিল। বিক্রির সময় দেওয়া টাকা এখানে নেই।</p>
+                                    <h1 id="h-collections" class="nb-page-title">আদায়</h1>
+                                    <p class="nb-page-desc">দিনে কত টাকা এলো: বিক্রির সময় নেওয়া, আগের বাকি আদায় আর কিস্তি আদায়। সমিতির চাঁদা মূলধন, তাই এখানে নেই।</p>
                                 </div>
                             </div>
+                        </div>
+                        <!-- The till's whole day: what should be in the drawer. Follows
+                             the date range below, but not the search. -->
+                        <div class="nb-card mb-5">
+                            <div class="nb-card-head"><h2 class="nb-card-title"><span class="nb-title-icon nb-emoji bg-[#dcfce7]" aria-hidden="true">🧮</span>মোট আদায় · <span x-text="rangeLabel"></span></h2></div>
+                            <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-b-2xl border-t border-[#e5ebe7] bg-[#e5ebe7] sm:grid-cols-5">
+                                <div class="nb-stat-cell is-blue"><dt class="nb-stat-label">বিক্রির সময় নেওয়া</dt><dd class="nb-stat-value" x-text="fmt(rangeSaleCash)"></dd></div>
+                                <div class="nb-stat-cell is-violet"><dt class="nb-stat-label">বাকি আদায়</dt><dd class="nb-stat-value" x-text="fmt(rangeDueCollected)"></dd></div>
+                                <div class="nb-stat-cell is-amber"><dt class="nb-stat-label">কিস্তি আদায়</dt><dd class="nb-stat-value" x-text="fmt(rangeInstCollected)"></dd></div>
+                                <div class="nb-stat-cell is-red"><dt class="nb-stat-label">ফেরত দেওয়া</dt><dd class="nb-stat-value" x-text="rangeCashRefunds ? '−' + fmt(rangeCashRefunds) : fmt(0)"></dd></div>
+                                <div class="nb-stat-cell is-green col-span-2 sm:col-span-1"><dt class="nb-stat-label">মোট আদায়</dt><dd class="nb-stat-value text-lg text-green-700" x-text="fmt(rangeCashTotal)"></dd></div>
+                            </dl>
                         </div>
                         <div class="nb-card mb-5">
                             <div class="flex flex-wrap items-end gap-x-4 gap-y-3 p-4 sm:px-5">
@@ -1727,7 +1806,7 @@
                                 </div>
                             </div>
                             <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-b-2xl border-t border-[#e5ebe7] bg-[#e5ebe7] sm:grid-cols-4">
-                                <div class="nb-stat-cell is-green"><dt class="nb-stat-label">আদায় · <span x-text="rangeLabel"></span></dt><dd class="nb-stat-value text-lg text-green-700" x-text="fmt(collectionsTotal)"></dd></div>
+                                <div class="nb-stat-cell is-green"><dt class="nb-stat-label">বাকি আদায় · <span x-text="rangeLabel"></span></dt><dd class="nb-stat-value text-lg text-green-700" x-text="fmt(collectionsTotal)"></dd></div>
                                 <div class="nb-stat-cell is-blue"><dt class="nb-stat-label">পেমেন্ট</dt><dd class="nb-stat-value" x-text="bn(filteredCollections.length)"></dd></div>
                                 <div class="nb-stat-cell is-violet"><dt class="nb-stat-label">কাস্টমার</dt><dd class="nb-stat-value" x-text="bn(collectionsCustomerCount)"></dd></div>
                                 <div class="nb-stat-cell is-amber"><dt class="nb-stat-label">মেমো আপডেট হয়েছে</dt><dd class="nb-stat-value" x-text="bn(collectionsReceiptCount)"></dd></div>
@@ -1796,6 +1875,320 @@
                                     </button>
                                 </template>
                                 <p class="px-1 text-right text-sm font-semibold text-ink">মোট <span class="tabular-nums text-green-700" x-text="fmt(collectionsTotal)"></span></p>
+                            </div>
+                        </div>
+
+                        <!-- কিস্তি collected in the same range. -->
+                        <div class="nb-card mt-5">
+                            <div class="nb-card-head"><h2 class="nb-card-title"><span class="nb-title-icon nb-emoji bg-[#fef3c7]" aria-hidden="true">📅</span>কিস্তি আদায়</h2></div>
+                            <div class="nb-empty" x-show="!rangeInstallmentPayments.length" x-cloak>
+                                <p class="nb-empty-title">এই সময়ে কোনো কিস্তি আদায় হয়নি</p>
+                            </div>
+                            <div class="nb-table-wrap" x-show="rangeInstallmentPayments.length" x-cloak>
+                                <table class="nb-table">
+                                    <thead><tr><th>তারিখ</th><th>মেমো</th><th>কাস্টমার</th><th>ফোন</th><th class="num">টাকা</th><th>আদায়কারী</th><th class="text-right">রশিদ</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="x in rangeInstallmentPayments" :key="'ic-' + x.id">
+                                            <tr>
+                                                <td class="whitespace-nowrap text-slate-500 tabular-nums" x-text="fmtDate(x.date) + (x.time ? ' · ' + fmtTime(x.time) : '')"></td>
+                                                <td><button type="button" @click="x.plan && openPlan(x.plan)" class="font-semibold text-ink tabular-nums hover:underline" x-text="'#' + bn(x.plan?.invoice_id ?? '')"></button></td>
+                                                <td class="font-medium text-ink" x-text="x.plan?.customer_name || '—'"></td>
+                                                <td class="tabular-nums text-slate-600" x-text="x.plan?.customer_contact || '—'"></td>
+                                                <td class="num font-semibold text-green-700" x-text="fmt(x.amount)"></td>
+                                                <td class="text-slate-600" x-text="x.collected_by || '—'"></td>
+                                                <td class="text-right"><button type="button" @click="printInstallmentReceipt(x.plan, x)" class="nb-btn nb-btn-sm nb-btn-secondary">প্রিন্ট</button></td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr><td colspan="4" class="text-right">মোট</td><td class="num text-green-700" x-text="fmt(rangeInstallmentPayments.reduce((s, x) => s + Number(x.amount), 0))"></td><td colspan="2"></td></tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ================= INSTALLMENTS =================
+                         Every plan sold on কিস্তি. The schedule is worked out, not
+                         stored — see planSchedule() in app.js. -->
+                    <section x-show="page === 'installments'" x-cloak aria-labelledby="h-installments">
+                        <div class="nb-page-head">
+                            <div class="nb-page-titles">
+                                <span class="nb-page-icon nb-emoji" aria-hidden="true" x-text="pageEmoji('installments')"></span>
+                                <div>
+                                    <h1 id="h-installments" class="nb-page-title">কিস্তি</h1>
+                                    <p class="nb-page-desc">কিস্তিতে বিক্রি — কার কিস্তি চলছে, কার বকেয়া, কে শোধ করেছে।</p>
+                                </div>
+                            </div>
+                            <button type="button" @click="sale.mode = 'installment'; go('sale')" class="nb-btn nb-btn-primary"><span x-html="icon('plus', 'h-4 w-4')"></span>কিস্তিতে বিক্রি</button>
+                        </div>
+                        <div class="mb-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                            <div class="nb-kpi-card is-compact is-blue"><span class="nb-kpi-card-label">চলছে</span><strong class="nb-kpi-card-value" x-text="bn(runningPlans.length)"></strong><span class="nb-kpi-card-sub">কিস্তি</span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">📅</span></div>
+                            <div class="nb-kpi-card is-compact is-amber"><span class="nb-kpi-card-label">কিস্তিতে মোট বাকি</span><strong class="nb-kpi-card-value" x-text="fmt(instOutstanding)"></strong><span class="nb-kpi-card-sub">চলমান কিস্তিতে</span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">💰</span></div>
+                            <button type="button" @click="instFilter = 'overdue'" class="nb-kpi-card is-compact" :class="overduePlans.length ? 'is-red' : 'is-teal'"><span class="nb-kpi-card-label">মেয়াদোত্তীর্ণ বকেয়া</span><strong class="nb-kpi-card-value" x-text="fmt(instOverdueTotal)"></strong><span class="nb-kpi-card-sub" x-text="bn(overduePlans.length) + ' জনের কিস্তি পেরিয়ে গেছে'"></span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">⏰</span></button>
+                            <div class="nb-kpi-card is-compact is-green"><span class="nb-kpi-card-label">এই মাসে আদায়</span><strong class="nb-kpi-card-value" x-text="fmt(instCollectedThisMonth)"></strong><span class="nb-kpi-card-sub" x-text="'আজ ' + fmt(installmentCollectedToday)"></span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">💵</span></div>
+                        </div>
+                        <div class="nb-card">
+                            <div class="nb-card-head flex-wrap gap-3">
+                                <div class="relative w-full sm:w-72">
+                                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400" x-html="icon('search', 'h-4 w-4')"></span>
+                                    <input type="search" x-model="instSearch" placeholder="নাম, ফোন, মেমো নং…" aria-label="কিস্তি খুঁজুন" class="nb-input pl-9">
+                                </div>
+                                <div class="flex flex-wrap gap-1.5" role="group" aria-label="কিস্তির অবস্থা">
+                                    <button type="button" @click="instFilter = 'running'" class="nb-chip" :aria-pressed="instFilter === 'running'">চলছে (<span x-text="bn(runningPlans.length)"></span>)</button>
+                                    <button type="button" @click="instFilter = 'month'" class="nb-chip" :aria-pressed="instFilter === 'month'">এই মাসে দেওয়ার কথা (<span x-text="bn(plansDueThisMonth.length)"></span>)</button>
+                                    <button type="button" @click="instFilter = 'overdue'" class="nb-chip is-danger" :aria-pressed="instFilter === 'overdue'">মেয়াদোত্তীর্ণ (<span x-text="bn(overduePlans.length)"></span>)</button>
+                                    <button type="button" @click="instFilter = 'closed'" class="nb-chip" :aria-pressed="instFilter === 'closed'">শোধ হয়েছে</button>
+                                    <button type="button" @click="instFilter = 'all'" class="nb-chip" :aria-pressed="instFilter === 'all'">সব</button>
+                                </div>
+                            </div>
+                            <div class="nb-empty" x-show="!loading && !filteredPlans.length" x-cloak>
+                                <span class="nb-empty-icon" x-html="icon('clock')"></span>
+                                <p class="nb-empty-title" x-text="installmentPlans.length ? 'এখানে কোনো কিস্তি নেই' : 'এখনো কোনো কিস্তিতে বিক্রি হয়নি'"></p>
+                                <p class="nb-empty-desc" x-text="installmentPlans.length ? 'অন্য ফিল্টার বেছে দেখুন।' : 'নতুন বিক্রির পাতায় কিস্তি বেছে বিক্রি করলে এখানে দেখা যাবে।'"></p>
+                            </div>
+                            <div class="nb-table-wrap hidden md:block" x-show="filteredPlans.length" x-cloak>
+                                <table class="nb-table">
+                                    <thead><tr><th>কাস্টমার</th><th>মেমো</th><th class="num">কিস্তির দাম</th><th class="num">পরিশোধ</th><th class="num">বাকি</th><th>পরের কিস্তি</th><th>অবস্থা</th><th class="text-right">কাজ</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="p in filteredPlans" :key="'pl-' + p.id">
+                                            <tr>
+                                                <td class="font-medium text-ink">
+                                                    <span x-text="p.customer_name"></span>
+                                                    <span class="block text-xs font-normal text-slate-500 tabular-nums" x-text="p.customer_contact"></span>
+                                                </td>
+                                                <td><button type="button" @click="showReceiptById(p.invoice_id)" class="font-semibold text-ink tabular-nums hover:underline" x-text="'#' + bn(p.invoice_id)"></button></td>
+                                                <td class="num" x-text="fmt(p.total_price)"></td>
+                                                <td class="num text-green-700" x-text="fmt(planReceived(p))"></td>
+                                                <td class="num font-semibold" :class="planBalance(p) > 0.005 ? 'text-ink' : 'text-slate-400 font-normal'" x-text="planBalance(p) > 0.005 ? fmt(planBalance(p)) : '—'"></td>
+                                                <td class="whitespace-nowrap tabular-nums">
+                                                    <template x-if="planNext(p)">
+                                                        <span><span x-text="fmtDate(planNext(p).date)"></span> · <span x-text="fmt(planNext(p).left)"></span></span>
+                                                    </template>
+                                                    <span class="text-slate-400" x-show="!planNext(p)" x-text="p.closed_date ? 'শোধ ' + fmtDate(p.closed_date) : '—'"></span>
+                                                </td>
+                                                <td>
+                                                    <span class="nb-badge is-success" x-show="p.status === 'closed'">শোধ</span>
+                                                    <span class="nb-badge is-danger" x-show="p.status !== 'closed' && planOverdue(p) > 0.005" x-text="bn(planOverdueCount(p)) + 'টি বকেয়া · ' + fmt(planOverdue(p))"></span>
+                                                    <span class="nb-badge is-warning" x-show="p.status !== 'closed' && planOverdue(p) <= 0.005">চলছে</span>
+                                                </td>
+                                                <td class="text-right">
+                                                    <button type="button" @click="openPlan(p)" class="nb-btn nb-btn-sm" :class="p.status === 'closed' ? 'nb-btn-secondary' : 'nb-btn-primary'" x-text="p.status === 'closed' ? 'খাতা' : 'আদায় / খাতা'"></button>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="space-y-3 p-3 md:hidden" x-show="filteredPlans.length" x-cloak>
+                                <template x-for="p in filteredPlans" :key="'mpl-' + p.id">
+                                    <button type="button" @click="openPlan(p)" class="nb-mcard block w-full text-left">
+                                        <div class="flex items-start justify-between gap-3">
+                                            <div class="min-w-0">
+                                                <p class="font-semibold text-ink" x-text="'#' + bn(p.invoice_id) + ' · ' + p.customer_name"></p>
+                                                <p class="text-xs text-slate-500 tabular-nums" x-text="p.customer_contact"></p>
+                                                <p class="text-xs tabular-nums" :class="planOverdue(p) > 0.005 ? 'text-red-600 font-semibold' : 'text-slate-500'"
+                                                   x-text="planNext(p) ? 'পরের কিস্তি ' + fmtDate(planNext(p).date) + (planOverdue(p) > 0.005 ? ' · বকেয়া ' + fmt(planOverdue(p)) : '') : 'শোধ হয়েছে'"></p>
+                                            </div>
+                                            <div class="shrink-0 text-right">
+                                                <p class="font-semibold text-ink tabular-nums" x-text="fmt(planBalance(p))"></p>
+                                                <p class="text-xs text-slate-500">বাকি</p>
+                                            </div>
+                                        </div>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ================= SOMITEE SUMMARY =================
+                         Capital and each member's share of it. Profit is shown, but
+                         how it is shared is not decided yet, so nothing distributes it. -->
+                    <section x-show="page === 'msummary'" x-cloak aria-labelledby="h-msummary">
+                        <div class="nb-page-head">
+                            <div class="nb-page-titles">
+                                <span class="nb-page-icon nb-emoji" aria-hidden="true" x-text="pageEmoji('msummary')"></span>
+                                <div>
+                                    <h1 id="h-msummary" class="nb-page-title">সমিতির সারাংশ</h1>
+                                    <p class="nb-page-desc">সদস্যদের জমা দিয়ে ব্যবসার মূলধন। এই জমা বিক্রি বা লাভের হিসাবে যোগ হয় না।</p>
+                                </div>
+                            </div>
+                            <a href="#/somitee/dues" class="nb-btn nb-btn-primary">চাঁদা আদায়</a>
+                        </div>
+                        <div class="mb-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                            <div class="nb-kpi-card is-compact is-green"><span class="nb-kpi-card-label">মোট মূলধন</span><strong class="nb-kpi-card-value" x-text="fmt(somiteeCapital)"></strong><span class="nb-kpi-card-sub">সব জমা − সব উত্তোলন</span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">🏦</span></div>
+                            <div class="nb-kpi-card is-compact is-blue"><span class="nb-kpi-card-label">সক্রিয় সদস্য</span><strong class="nb-kpi-card-value" x-text="bn(activeMembers.length)"></strong><span class="nb-kpi-card-sub" x-text="'মোট ' + bn(members.length) + ' জন'"></span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">🧑‍🤝‍🧑</span></div>
+                            <div class="nb-kpi-card is-compact" :class="somiteeDueTotal > 0.005 ? 'is-red' : 'is-teal'"><span class="nb-kpi-card-label">বকেয়া চাঁদা</span><strong class="nb-kpi-card-value" x-text="fmt(somiteeDueTotal)"></strong><span class="nb-kpi-card-sub">এই মাস পর্যন্ত</span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">⏰</span></div>
+                            <a href="#/reports/profit-loss" class="nb-kpi-card is-compact" :class="netProfit < 0 ? 'is-red' : 'is-violet'"><span class="nb-kpi-card-label">ব্যবসার মোট লাভ</span><strong class="nb-kpi-card-value" x-text="fmt(netProfit)"></strong><span class="nb-kpi-card-sub">শুরু থেকে, খরচ বাদে</span><span class="nb-kpi-card-icon nb-emoji" aria-hidden="true">📈</span></a>
+                        </div>
+                        <p class="nb-note is-info mb-5">লাভ বণ্টনের নিয়ম এখনো ঠিক হয়নি, তাই এখানে শুধু লাভ দেখানো হচ্ছে। নিয়ম ঠিক হলে বণ্টনের ব্যবস্থা যোগ হবে।</p>
+                        <div class="nb-card">
+                            <div class="nb-card-head"><h2 class="nb-card-title"><span class="nb-title-icon nb-emoji bg-[#dcfce7]" aria-hidden="true">📊</span>সদস্যদের অংশ</h2></div>
+                            <div class="nb-empty" x-show="!members.length" x-cloak>
+                                <span class="nb-empty-icon" x-html="icon('users')"></span>
+                                <p class="nb-empty-title">এখনো কোনো সদস্য নেই</p>
+                                <a href="#/somitee/members" class="nb-btn nb-btn-sm nb-btn-secondary mt-3" x-show="isAdmin">সদস্য যোগ করুন</a>
+                            </div>
+                            <div class="nb-table-wrap" x-show="members.length" x-cloak>
+                                <table class="nb-table">
+                                    <thead><tr><th>সদস্য</th><th class="num">মোট জমা</th><th class="num">উত্তোলন</th><th class="num">বর্তমান জমা</th><th class="num">অংশ</th><th class="num">বকেয়া চাঁদা</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="r in [...memberRows].sort((a, b) => b.balance - a.balance)" :key="'ms-' + r.m.id">
+                                            <tr>
+                                                <td class="font-medium text-ink">
+                                                    <button type="button" @click="openMemberLedger(r.m)" class="hover:underline" x-text="r.m.name"></button>
+                                                    <span class="nb-badge is-neutral ml-1" x-show="r.m.status === 'inactive'">নিষ্ক্রিয়</span>
+                                                </td>
+                                                <td class="num" x-text="fmt(r.deposits)"></td>
+                                                <td class="num" :class="r.withdrawn ? 'text-rose-700' : 'text-slate-400'" x-text="r.withdrawn ? fmt(r.withdrawn) : '—'"></td>
+                                                <td class="num font-semibold text-ink" x-text="fmt(r.balance)"></td>
+                                                <td class="num">
+                                                    <span class="tabular-nums" x-text="fmtNum(r.share) + '%'"></span>
+                                                    <span class="mt-1 block h-1.5 rounded-full bg-slate-100"><span class="block h-1.5 rounded-full bg-green-600" :style="`width:${Math.max(0, Math.min(100, r.share))}%`"></span></span>
+                                                </td>
+                                                <td class="num" :class="r.due > 0.005 ? 'text-red-600 font-semibold' : 'text-slate-400'" x-text="r.due > 0.005 ? fmt(r.due) : '—'"></td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr><td>মোট</td><td class="num" x-text="fmt(somiteeDepositsTotal)"></td><td class="num" x-text="fmt(somiteeWithdrawalsTotal)"></td><td class="num" x-text="fmt(somiteeCapital)"></td><td class="num">১০০%</td><td class="num" x-text="fmt(somiteeDueTotal)"></td></tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ================= SOMITEE MEMBERS ================= -->
+                    <section x-show="page === 'members'" x-cloak aria-labelledby="h-members">
+                        <div class="nb-page-head">
+                            <div class="nb-page-titles">
+                                <span class="nb-page-icon nb-emoji" aria-hidden="true" x-text="pageEmoji('members')"></span>
+                                <div>
+                                    <h1 id="h-members" class="nb-page-title">সমিতির সদস্য</h1>
+                                    <p class="nb-page-desc">কেউ সমিতি ছাড়লে মোছা হয় না, নিষ্ক্রিয় করা হয় — তার খাতা থেকে যায়।</p>
+                                </div>
+                            </div>
+                            <button type="button" x-show="isAdmin" @click="openMemberForm()" class="nb-btn nb-btn-primary"><span x-html="icon('plus', 'h-4 w-4')"></span>নতুন সদস্য</button>
+                        </div>
+                        <div class="nb-card">
+                            <div class="nb-card-head flex-wrap gap-3">
+                                <div class="relative w-full sm:w-72">
+                                    <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400" x-html="icon('search', 'h-4 w-4')"></span>
+                                    <input type="search" x-model="memberSearch" placeholder="নাম বা ফোন খুঁজুন…" aria-label="সদস্য খুঁজুন" class="nb-input pl-9">
+                                </div>
+                                <button type="button" @click="memberShowInactive = !memberShowInactive" class="nb-chip" :aria-pressed="memberShowInactive">নিষ্ক্রিয়দেরও দেখান</button>
+                            </div>
+                            <div class="nb-empty" x-show="!loading && !filteredMemberRows.length" x-cloak>
+                                <span class="nb-empty-icon" x-html="icon('users')"></span>
+                                <p class="nb-empty-title" x-text="members.length ? 'কোনো সদস্য মেলেনি' : 'এখনো কোনো সদস্য নেই'"></p>
+                                <button type="button" x-show="isAdmin && !members.length" @click="openMemberForm()" class="nb-btn nb-btn-sm nb-btn-secondary mt-3">প্রথম সদস্য যোগ করুন</button>
+                            </div>
+                            <div class="nb-table-wrap hidden md:block" x-show="filteredMemberRows.length" x-cloak>
+                                <table class="nb-table">
+                                    <thead><tr><th>সদস্য</th><th>ফোন</th><th>যোগদান</th><th class="num">মাসিক</th><th class="num">বর্তমান জমা</th><th class="num">বকেয়া চাঁদা</th><th class="text-right">কাজ</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="r in filteredMemberRows" :key="'mem-' + r.m.id">
+                                            <tr>
+                                                <td class="font-medium text-ink">
+                                                    <span x-text="r.m.name"></span>
+                                                    <span class="nb-badge is-neutral ml-1" x-show="r.m.status === 'inactive'" x-text="'নিষ্ক্রিয় · ' + fmtDate(r.m.left_date)"></span>
+                                                    <span class="block text-xs font-normal text-slate-500" x-show="r.m.address" x-text="r.m.address"></span>
+                                                </td>
+                                                <td class="tabular-nums text-slate-600" x-text="r.m.phone || '—'"></td>
+                                                <td class="whitespace-nowrap text-slate-500" x-text="fmtDate(r.m.join_date)"></td>
+                                                <td class="num" x-text="fmt(r.m.monthly_amount)"></td>
+                                                <td class="num font-semibold text-ink" x-text="fmt(r.balance)"></td>
+                                                <td class="num" :class="r.due > 0.005 ? 'text-red-600 font-semibold' : 'text-slate-400'" x-text="r.due > 0.005 ? fmt(r.due) : '—'"></td>
+                                                <td class="text-right whitespace-nowrap">
+                                                    <button type="button" @click="openDeposit(r.m)" x-show="r.m.status !== 'inactive'" class="nb-btn nb-btn-sm nb-btn-primary">চাঁদা নিন</button>
+                                                    <button type="button" @click="openMemberLedger(r.m)" class="nb-btn nb-btn-sm nb-btn-secondary">খাতা</button>
+                                                    <button type="button" x-show="isAdmin" @click="openMemberForm(r.m)" class="nb-btn nb-btn-sm nb-btn-ghost">এডিট</button>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="space-y-3 p-3 md:hidden" x-show="filteredMemberRows.length" x-cloak>
+                                <template x-for="r in filteredMemberRows" :key="'mmem-' + r.m.id">
+                                    <button type="button" @click="openMemberLedger(r.m)" class="nb-mcard block w-full text-left">
+                                        <div class="flex items-start justify-between gap-3">
+                                            <div class="min-w-0">
+                                                <p class="font-semibold text-ink" x-text="r.m.name + (r.m.status === 'inactive' ? ' (নিষ্ক্রিয়)' : '')"></p>
+                                                <p class="text-xs text-slate-500 tabular-nums" x-text="[r.m.phone, 'মাসিক ' + fmt(r.m.monthly_amount)].filter(Boolean).join(' · ')"></p>
+                                                <p class="text-xs font-semibold text-red-600" x-show="r.due > 0.005" x-text="'বকেয়া ' + fmt(r.due)"></p>
+                                            </div>
+                                            <p class="shrink-0 font-semibold text-ink tabular-nums" x-text="fmt(r.balance)"></p>
+                                        </div>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ================= SOMITEE MONTHLY DUES =================
+                         One month, everyone who was a member in it: who has paid. One
+                         click takes the month in full and prints the receipt. -->
+                    <section x-show="page === 'mdues'" x-cloak aria-labelledby="h-mdues">
+                        <div class="nb-page-head">
+                            <div class="nb-page-titles">
+                                <span class="nb-page-icon nb-emoji" aria-hidden="true" x-text="pageEmoji('mdues')"></span>
+                                <div>
+                                    <h1 id="h-mdues" class="nb-page-title">মাসিক চাঁদা</h1>
+                                    <p class="nb-page-desc">মাস বেছে নিন — কে দিয়েছে, কে বাকি। "আদায়" চাপলে পুরো মাসের চাঁদা জমা হয়ে রশিদ খুলবে।</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="nb-card mb-5">
+                            <div class="flex flex-wrap items-end gap-3 p-4 sm:px-5">
+                                <div>
+                                    <label for="dues-month" class="nb-label">মাস</label>
+                                    <div class="flex items-center gap-1.5">
+                                        <button type="button" @click="shiftDuesMonth(-1)" class="nb-btn nb-btn-secondary px-2.5" aria-label="আগের মাস">‹</button>
+                                        <input id="dues-month" type="month" x-model="duesMonth" class="nb-input w-44">
+                                        <button type="button" @click="shiftDuesMonth(1)" class="nb-btn nb-btn-secondary px-2.5" aria-label="পরের মাস">›</button>
+                                    </div>
+                                </div>
+                                <p class="pb-2 text-lg font-semibold text-ink" x-text="monthLabel(duesMonth)"></p>
+                            </div>
+                            <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-b-2xl border-t border-[#e5ebe7] bg-[#e5ebe7] sm:grid-cols-4">
+                                <div class="nb-stat-cell is-blue"><dt class="nb-stat-label">সদস্য</dt><dd class="nb-stat-value" x-text="bn(duesRows.length)"></dd></div>
+                                <div class="nb-stat-cell is-violet"><dt class="nb-stat-label">যা আসার কথা</dt><dd class="nb-stat-value" x-text="fmt(duesExpected)"></dd></div>
+                                <div class="nb-stat-cell is-green"><dt class="nb-stat-label">আদায় হয়েছে</dt><dd class="nb-stat-value text-green-700" x-text="fmt(duesCollected)"></dd></div>
+                                <div class="nb-stat-cell is-red"><dt class="nb-stat-label">বাকি</dt><dd class="nb-stat-value text-red-600" x-text="fmt(Math.max(0, duesExpected - duesCollected))"></dd></div>
+                            </dl>
+                        </div>
+                        <div class="nb-card">
+                            <div class="nb-empty" x-show="!duesRows.length" x-cloak>
+                                <span class="nb-empty-icon" x-html="icon('users')"></span>
+                                <p class="nb-empty-title">এই মাসে কোনো সদস্য ছিলেন না</p>
+                            </div>
+                            <div class="nb-table-wrap" x-show="duesRows.length" x-cloak>
+                                <table class="nb-table">
+                                    <thead><tr><th>সদস্য</th><th class="num">মাসিক</th><th class="num">দিয়েছে</th><th>অবস্থা</th><th class="text-right">কাজ</th></tr></thead>
+                                    <tbody>
+                                        <template x-for="r in duesRows" :key="'due-' + r.m.id">
+                                            <tr>
+                                                <td class="font-medium text-ink">
+                                                    <button type="button" @click="openMemberLedger(r.m)" class="hover:underline" x-text="r.m.name"></button>
+                                                    <span class="block text-xs font-normal text-slate-500 tabular-nums" x-text="r.m.phone || ''"></span>
+                                                </td>
+                                                <td class="num" x-text="fmt(r.m.monthly_amount)"></td>
+                                                <td class="num" :class="r.paid > 0 ? 'text-green-700 font-semibold' : 'text-slate-400'" x-text="r.paid > 0 ? fmt(r.paid) : '—'"></td>
+                                                <td>
+                                                    <span class="nb-badge is-success" x-show="r.left <= 0.005">দিয়েছে</span>
+                                                    <span class="nb-badge is-warning" x-show="r.left > 0.005 && r.paid > 0.005" x-text="'আংশিক · বাকি ' + fmt(r.left)"></span>
+                                                    <span class="nb-badge is-danger" x-show="r.paid <= 0.005">বাকি</span>
+                                                </td>
+                                                <td class="text-right whitespace-nowrap">
+                                                    <button type="button" x-show="r.left > 0.005 && r.paid <= 0.005" @click="collectMonth(r.m, duesMonth)" :disabled="collectingMember"
+                                                            class="nb-btn nb-btn-sm nb-btn-primary" x-text="collectingMember === r.m.id ? 'সেভ হচ্ছে…' : 'আদায় ' + fmt(r.left)"></button>
+                                                    <button type="button" x-show="r.m.status !== 'inactive'" @click="openDeposit(r.m)" class="nb-btn nb-btn-sm nb-btn-secondary">কয়েক মাস / আংশিক</button>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </section>
@@ -2883,9 +3276,9 @@
                      Only on invoices that carry a paid amount — one issued before due
                      tracking existed genuinely has no answer, and printing PAID on it
                      would be a claim the shop cannot stand behind. -->
-                <div class="inv-stamp" :class="isInvoiceDue(currentReceipt) ? 'is-due' : 'is-paid'"
+                <div class="inv-stamp" :class="currentReceipt.plan ? 'is-due' : isInvoiceDue(currentReceipt) ? 'is-due' : 'is-paid'"
                      x-show="invoiceTracksPayment(currentReceipt)" x-cloak
-                     x-text="isInvoiceDue(currentReceipt) ? 'বাকি' : 'পরিশোধিত'"></div>
+                     x-text="currentReceipt.plan ? 'কিস্তি' : isInvoiceDue(currentReceipt) ? 'বাকি' : 'পরিশোধিত'"></div>
 
                 <div class="inv-sheet">
 
@@ -3029,7 +3422,28 @@
                             <!-- Receipts from before running balances: Paid / Due, as they
                                  were printed. Only on receipts that track payment; see the
                                  stamp above. -->
-                            <template x-if="!invoiceShowsBalance(currentReceipt)">
+                            <!-- Sold on কিস্তি: the cash total above, then the plan. -->
+                            <template x-if="currentReceipt.plan">
+                                <div>
+                                    <p class="inv-total-line">
+                                        <span>কিস্তির মোট দাম</span>
+                                        <span class="tabular-nums" x-text="fmt(currentReceipt.plan?.total_price)"></span>
+                                    </p>
+                                    <p class="inv-total-line">
+                                        <span>ডাউন পেমেন্ট<span x-show="paymentMethodLabel(currentReceipt)" x-text="` (${paymentMethodLabel(currentReceipt)})`"></span></span>
+                                        <span class="tabular-nums" x-text="fmt(currentReceipt.plan?.down_payment)"></span>
+                                    </p>
+                                    <p class="inv-total-line">
+                                        <span>কিস্তি</span>
+                                        <span class="tabular-nums" x-text="bn(currentReceipt.plan?.months) + ' মাস × ' + fmtNum(currentReceipt.plan?.monthly_amount)"></span>
+                                    </p>
+                                    <p class="inv-total-line is-grand is-due">
+                                        <span>কিস্তিতে বাকি</span>
+                                        <span class="tabular-nums" x-text="fmt(planBalance(currentReceipt.plan))"></span>
+                                    </p>
+                                </div>
+                            </template>
+                            <template x-if="!currentReceipt.plan && !invoiceShowsBalance(currentReceipt)">
                                 <div>
                                     <p class="inv-total-line" x-show="invoiceTracksPayment(currentReceipt)" x-cloak>
                                         <span>পরিশোধিত<span x-show="paymentMethodLabel(currentReceipt)" x-text="` (${paymentMethodLabel(currentReceipt)})`"></span></span>
@@ -3043,7 +3457,7 @@
                             </template>
                             <!-- The customer's running balance: what this receipt leaves owing,
                                  and what they owed on earlier receipts when it was issued. -->
-                            <template x-if="invoiceShowsBalance(currentReceipt)">
+                            <template x-if="!currentReceipt.plan && invoiceShowsBalance(currentReceipt)">
                                 <div>
                                     <p class="inv-total-line">
                                         <span>জমা<span x-show="paymentMethodLabel(currentReceipt)" x-text="` (${paymentMethodLabel(currentReceipt)})`"></span></span>
@@ -3104,6 +3518,28 @@
                         </div>
                     </template>
 
+                    <!-- The instalment dates, so the customer's copy says when to pay. -->
+                    <template x-if="currentReceipt.plan">
+                        <div>
+                            <p class="inv-payments-title">কিস্তির সূচি<span x-show="currentReceipt.plan?.guarantor_name" x-text="' · জামিনদার: ' + [currentReceipt.plan?.guarantor_name, currentReceipt.plan?.guarantor_contact].filter(Boolean).join(', ')"></span></p>
+                            <table class="inv-table">
+                                <thead><tr><th class="col-idx">#</th><th>তারিখ</th><th class="col-money">কিস্তি</th><th class="col-idx">#</th><th>তারিখ</th><th class="col-money">কিস্তি</th></tr></thead>
+                                <tbody>
+                                    <template x-for="pair in (() => { const r = planSchedule(currentReceipt.plan); const h = Math.ceil(r.length / 2); return r.slice(0, h).map((a, i) => [a, r[h + i]]); })()" :key="'ps-' + pair[0].n">
+                                        <tr>
+                                            <td class="col-idx tabular-nums" x-text="bn(pair[0].n)"></td>
+                                            <td class="tabular-nums" x-text="fmtDateDMY(pair[0].date)"></td>
+                                            <td class="col-money tabular-nums" x-text="fmtNum(pair[0].amount)"></td>
+                                            <td class="col-idx tabular-nums" x-text="pair[1] ? bn(pair[1].n) : ''"></td>
+                                            <td class="tabular-nums" x-text="pair[1] ? fmtDateDMY(pair[1].date) : ''"></td>
+                                            <td class="col-money tabular-nums" x-text="pair[1] ? fmtNum(pair[1].amount) : ''"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+
                     <!-- Terms | signature -->
                     <div class="inv-split inv-sign">
                         <div>
@@ -3135,9 +3571,11 @@
                 <button @click="closeReceipt()" class="nb-btn nb-btn-secondary nb-btn-lg order-2 sm:order-1">বন্ধ করুন</button>
                 <button @click="openClaim(currentReceipt)" x-show="currentReceipt.id && invoiceClaimable(currentReceipt)" x-cloak
                         class="nb-btn nb-btn-secondary nb-btn-lg order-3 sm:order-1">ওয়ারেন্টি ক্লেইম</button>
-                <button @click="openReturn(currentReceipt)" x-show="currentReceipt.id && !invoiceFullyReturned(currentReceipt)" x-cloak
+                <button @click="openPlan(currentReceipt.plan)" x-show="currentReceipt.plan" x-cloak
+                        class="nb-btn nb-btn-secondary nb-btn-lg order-3 sm:order-1">কিস্তির খাতা</button>
+                <button @click="openReturn(currentReceipt)" x-show="currentReceipt.id && !currentReceipt.plan && !invoiceFullyReturned(currentReceipt)" x-cloak
                         class="nb-btn nb-btn-secondary nb-btn-lg order-3 sm:order-1">পণ্য ফেরত</button>
-                <button @click="openPayment(currentReceipt)" x-show="currentReceipt.id && isAdmin" x-cloak
+                <button @click="openPayment(currentReceipt)" x-show="currentReceipt.id && isAdmin && !currentReceipt.plan" x-cloak
                         class="nb-btn nb-btn-secondary nb-btn-lg order-3 sm:order-1">মেমো এডিট</button>
                 <button @click="printReceipt()" class="nb-btn nb-btn-primary nb-btn-lg order-1 sm:order-2">প্রিন্ট / PDF</button>
             </div>
@@ -3758,12 +4196,12 @@
             <div>
                 <button type="button" role="menuitem" @click="runMenuAction('openPayment')"
                         class="nb-menu-item justify-between" :class="isInvoiceDue(actionsMenu.inv) && 'text-red-700'">
-                    <span>পরিশোধিত</span>
+                    <span x-text="actionsMenu.inv.plan ? 'কিস্তির খাতা' : 'পরিশোধিত'"></span>
                     <span class="text-xs font-semibold tabular-nums" x-show="isInvoiceDue(actionsMenu.inv)" x-text="'বাকি ' + fmt(invoiceDue(actionsMenu.inv))"></span>
                 </button>
-                <button type="button" role="menuitem" @click="runMenuAction('openPayment')" x-show="isAdmin"
+                <button type="button" role="menuitem" @click="runMenuAction('openPayment')" x-show="isAdmin && !actionsMenu.inv.plan"
                         class="nb-menu-item">মেমো এডিট</button>
-                <button type="button" role="menuitem" @click="runMenuAction('openReturn')" x-show="!invoiceFullyReturned(actionsMenu.inv)"
+                <button type="button" role="menuitem" @click="runMenuAction('openReturn')" x-show="!actionsMenu.inv.plan && !invoiceFullyReturned(actionsMenu.inv)"
                         class="nb-menu-item">ফেরত</button>
                 <button type="button" role="menuitem" @click="runMenuAction('openClaim')" x-show="invoiceClaimable(actionsMenu.inv)"
                         class="nb-menu-item">ওয়ারেন্টি</button>
@@ -4086,6 +4524,380 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- ================= INSTALMENT PLAN =================
+         One plan: its schedule, payments, and the box to collect the next
+         one. Collecting prints its receipt straight away. -->
+    <div x-show="planDialog" x-cloak x-transition.opacity
+         class="no-print fixed inset-0 bg-slate-900/55 z-[60] flex items-start sm:items-center justify-center p-4 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-label="কিস্তির খাতা" @keydown.escape.window="planDialog && !isSlipOpen && closePlan()">
+        <template x-if="planDialog && planOpen">
+            <div class="nb-pop bg-white w-full sm:max-w-3xl rounded-xl shadow-2xl p-5 sm:p-6">
+                <div class="flex items-start justify-between gap-3 mb-4">
+                    <div class="min-w-0">
+                        <h2 class="text-lg font-semibold text-ink">কিস্তির খাতা — <span x-text="planOpen.customer_name"></span></h2>
+                        <p class="text-xs text-slate-500">
+                            <button type="button" @click="showReceiptById(planOpen.invoice_id); closePlan()" class="font-semibold tabular-nums hover:underline" x-text="'মেমো #' + bn(planOpen.invoice_id)"></button>
+                            · <span class="tabular-nums" x-text="planOpen.customer_contact"></span>
+                            <span x-show="planOpen.customer_address" x-text="' · ' + planOpen.customer_address"></span>
+                            <span x-show="planOpen.guarantor_name" x-text="' · জামিনদার: ' + [planOpen.guarantor_name, planOpen.guarantor_contact].filter(Boolean).join(', ')"></span>
+                        </p>
+                    </div>
+                    <button @click="closePlan()" aria-label="বন্ধ করুন" class="nb-icon-btn -mr-1.5 -mt-1" x-html="icon('close')"></button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 rounded-[14px] border border-[#dcefe2] bg-linear-160 from-green-50 to-white p-3.5 sm:grid-cols-4">
+                    <div><p class="nb-stat-label">কিস্তির মোট দাম</p><p class="font-bold tabular-nums" x-text="fmt(planOpen.total_price)"></p><p class="text-xs text-slate-500 tabular-nums" x-text="'নগদ দাম ' + fmt(planOpen.cash_price)"></p></div>
+                    <div><p class="nb-stat-label">পরিশোধ</p><p class="font-bold text-green-700 tabular-nums" x-text="fmt(planReceived(planOpen))"></p><p class="text-xs text-slate-500 tabular-nums" x-text="'ডাউন ' + fmt(planOpen.down_payment)"></p></div>
+                    <div><p class="nb-stat-label">বাকি</p><p class="font-bold tabular-nums" :class="planBalance(planOpen) > 0.005 ? 'text-ink' : 'text-green-700'" x-text="fmt(planBalance(planOpen))"></p><p class="text-xs text-red-600 tabular-nums" x-show="planOverdue(planOpen) > 0.005" x-text="'বকেয়া ' + fmt(planOverdue(planOpen))"></p></div>
+                    <div><p class="nb-stat-label">কিস্তি</p><p class="font-bold tabular-nums" x-text="bn(planOpen.months) + ' × ' + fmt(planOpen.monthly_amount)"></p><p class="text-xs text-slate-500 tabular-nums" x-text="'শেষ ' + fmtDate(planEndDate(planOpen))"></p></div>
+                </div>
+
+                <!-- Collect -->
+                <form @submit.prevent="submitPlanPayment()" class="mt-4 rounded-[14px] border border-[#e5ebe7] p-3.5" x-show="planOpen.status !== 'closed'">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                        <div>
+                            <label for="plan-amount" class="nb-label nb-req">আদায়ের টাকা</label>
+                            <input id="plan-amount" type="number" min="0.01" step="0.01" inputmode="decimal" x-model="planDialog.amount"
+                                   :placeholder="planNext(planOpen) ? fmtNum(planNext(planOpen).left) : ''" class="nb-input tabular-nums">
+                            <div class="mt-1.5 flex flex-wrap gap-1.5">
+                                <button type="button" @click="fillPlanAmount('next')" class="nb-chip" x-show="planNext(planOpen)" x-text="'পরের কিস্তি ' + fmt(planNext(planOpen)?.left)"></button>
+                                <button type="button" @click="fillPlanAmount('all')" class="nb-chip" x-text="'সব বাকি ' + fmt(planBalance(planOpen))"></button>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="plan-note" class="nb-label">নোট <span class="nb-opt">(ঐচ্ছিক)</span></label>
+                            <input id="plan-note" type="text" x-model="planDialog.note" maxlength="200" class="nb-input">
+                        </div>
+                        <button type="submit" :disabled="planDialog.saving" class="nb-btn nb-btn-primary h-10" x-text="planDialog.saving ? 'সেভ হচ্ছে…' : 'আদায় ও রশিদ'"></button>
+                    </div>
+                    <p class="nb-note is-danger mt-3" x-show="planDialog.error" x-text="planDialog.error"></p>
+                </form>
+                <p class="nb-note is-success mt-4" x-show="planOpen.status === 'closed'" x-text="'সব কিস্তি পরিশোধ হয়েছে — ' + fmtDate(planOpen.closed_date)"></p>
+
+                <!-- Schedule -->
+                <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div>
+                        <p class="nb-label">কিস্তির সূচি</p>
+                        <div class="nb-table-wrap max-h-72 rounded-[12px] border border-[#e5ebe7]">
+                            <table class="nb-table">
+                                <thead><tr><th>#</th><th>তারিখ</th><th class="num">কিস্তি</th><th class="num">বাকি</th><th>অবস্থা</th></tr></thead>
+                                <tbody>
+                                    <template x-for="r in planSchedule(planOpen)" :key="'sch-' + r.n">
+                                        <tr>
+                                            <td class="tabular-nums" x-text="bn(r.n)"></td>
+                                            <td class="whitespace-nowrap tabular-nums" x-text="fmtDateDMY(r.date)"></td>
+                                            <td class="num" x-text="fmt(r.amount)"></td>
+                                            <td class="num" :class="r.left > 0.005 ? '' : 'text-slate-400'" x-text="r.left > 0.005 ? fmt(r.left) : '—'"></td>
+                                            <td><span class="nb-badge" :class="planStateTone(r.state)" x-text="planStateLabel(r.state)"></span></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div>
+                        <p class="nb-label">আদায়ের ইতিহাস</p>
+                        <div class="nb-table-wrap max-h-72 rounded-[12px] border border-[#e5ebe7]">
+                            <table class="nb-table">
+                                <thead><tr><th>তারিখ</th><th class="num">টাকা</th><th>আদায়কারী</th><th class="text-right"></th></tr></thead>
+                                <tbody>
+                                    <tr class="text-slate-500">
+                                        <td class="whitespace-nowrap" x-text="fmtDate(invoices.find((i) => Number(i.id) === Number(planOpen.invoice_id))?.date)"></td>
+                                        <td class="num" x-text="fmt(planOpen.down_payment)"></td>
+                                        <td colspan="2">ডাউন পেমেন্ট</td>
+                                    </tr>
+                                    <template x-for="x in planPayments(planOpen)" :key="'pp-' + x.id">
+                                        <tr>
+                                            <td class="whitespace-nowrap tabular-nums" x-text="fmtDate(x.date)"></td>
+                                            <td class="num font-semibold text-green-700" x-text="fmt(x.amount)"></td>
+                                            <td class="text-slate-600"><span x-text="x.collected_by || '—'"></span><span class="block text-xs text-slate-500" x-show="x.note" x-text="x.note"></span></td>
+                                            <td class="text-right whitespace-nowrap">
+                                                <button type="button" @click="printInstallmentReceipt(planOpen, x)" class="nb-icon-btn" title="রশিদ প্রিন্ট" aria-label="রশিদ প্রিন্ট" x-html="icon('printer', 'h-4 w-4')"></button>
+                                                <button type="button" x-show="isAdmin" @click="deleteInstallmentPayment(x)" class="nb-icon-btn hover:bg-red-50 hover:text-red-600" title="মুছুন" aria-label="মুছুন" x-html="icon('trash', 'h-4 w-4')"></button>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Admin: details that may change after the sale. The money never does. -->
+                <template x-if="isAdmin && planDialog.edit">
+                    <form @submit.prevent="savePlanDetails()" class="mt-4 grid grid-cols-1 gap-3 rounded-[14px] border border-[#e5ebe7] p-3.5 sm:grid-cols-2">
+                        <div><label class="nb-label" for="pe-g">জামিনদার</label><input id="pe-g" type="text" x-model="planDialog.guarantor_name" class="nb-input"></div>
+                        <div><label class="nb-label" for="pe-gp">জামিনদারের মোবাইল</label><input id="pe-gp" type="tel" x-model="planDialog.guarantor_contact" class="nb-input"></div>
+                        <div><label class="nb-label" for="pe-a">কাস্টমারের ঠিকানা</label><input id="pe-a" type="text" maxlength="200" x-model="planDialog.customer_address" class="nb-input"></div>
+                        <div><label class="nb-label" for="pe-d">প্রতি মাসের তারিখ</label><input id="pe-d" type="number" min="1" max="31" x-model="planDialog.due_day" class="nb-input tabular-nums"></div>
+                        <div class="flex gap-2 sm:col-span-2 sm:justify-end">
+                            <button type="button" @click="planDialog.edit = false" class="nb-btn nb-btn-secondary">বাতিল</button>
+                            <button type="submit" :disabled="planDialog.saving" class="nb-btn nb-btn-primary">সেভ করুন</button>
+                        </div>
+                    </form>
+                </template>
+
+                <div class="mt-5 flex flex-col gap-2.5 sm:flex-row sm:justify-end">
+                    <button type="button" x-show="isAdmin && !planDialog.edit" @click="planDialog.edit = true" class="nb-btn nb-btn-ghost sm:mr-auto">তথ্য এডিট</button>
+                    <button type="button" @click="closePlan()" class="nb-btn nb-btn-secondary nb-btn-lg">বন্ধ করুন</button>
+                    <button type="button" @click="printPlanStatement(planOpen)" class="nb-btn nb-btn-primary nb-btn-lg"><span x-html="icon('printer', 'h-4 w-4')"></span>হিসাব বিবরণী প্রিন্ট</button>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- ================= MEMBER LEDGER ================= -->
+    <div x-show="memberView" x-cloak x-transition.opacity
+         class="no-print fixed inset-0 bg-slate-900/55 z-[55] flex items-start sm:items-center justify-center p-4 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-label="সদস্যের খাতা" @keydown.escape.window="memberView && !depositDraft && !memberTxDraft && !memberDraft && !isSlipOpen && (memberViewId = null)">
+        <template x-if="memberView">
+            <div class="nb-pop bg-white w-full sm:max-w-3xl rounded-xl shadow-2xl p-5 sm:p-6">
+                <div class="flex items-start justify-between gap-3 mb-4">
+                    <div class="min-w-0">
+                        <h2 class="text-lg font-semibold text-ink">সদস্যের খাতা — <span x-text="memberView.name"></span></h2>
+                        <p class="text-xs text-slate-500 tabular-nums" x-text="[memberView.phone, memberView.address, 'যোগদান ' + fmtDate(memberView.join_date), 'মাসিক ' + fmt(memberView.monthly_amount), memberView.status === 'inactive' ? 'নিষ্ক্রিয় · ' + fmtDate(memberView.left_date) : ''].filter(Boolean).join(' · ')"></p>
+                    </div>
+                    <button @click="memberViewId = null" aria-label="বন্ধ করুন" class="nb-icon-btn -mr-1.5 -mt-1" x-html="icon('close')"></button>
+                </div>
+                <div class="grid grid-cols-2 gap-3 rounded-[14px] border border-[#dcefe2] bg-linear-160 from-green-50 to-white p-3.5 sm:grid-cols-4">
+                    <div><p class="nb-stat-label">মোট জমা</p><p class="font-bold tabular-nums" x-text="fmt(memberSum(memberView, 'deposit') + memberSum(memberView, 'adjustment'))"></p></div>
+                    <div><p class="nb-stat-label">মোট উত্তোলন</p><p class="font-bold tabular-nums" x-text="fmt(memberSum(memberView, 'withdrawal'))"></p></div>
+                    <div><p class="nb-stat-label">বর্তমান জমা</p><p class="font-bold text-green-700 tabular-nums" x-text="fmt(memberBalance(memberView))"></p></div>
+                    <div><p class="nb-stat-label">বকেয়া চাঁদা</p><p class="font-bold tabular-nums" :class="memberDue(memberView) > 0.005 ? 'text-red-600' : 'text-slate-500'" x-text="fmt(memberDue(memberView))"></p>
+                        <p class="text-xs text-slate-500" x-show="memberUnpaidMonths(memberView).length" x-text="bn(memberUnpaidMonths(memberView).length) + ' মাস বাকি'"></p></div>
+                </div>
+                <div class="nb-table-wrap mt-4 max-h-80 rounded-[12px] border border-[#e5ebe7]">
+                    <div class="nb-empty py-6" x-show="!memberTxOf(memberView).length"><p class="nb-empty-title">এখনো কোনো লেনদেন নেই</p></div>
+                    <table class="nb-table" x-show="memberTxOf(memberView).length">
+                        <thead><tr><th>তারিখ</th><th>বিবরণ</th><th class="num">জমা</th><th class="num">উত্তোলন</th><th class="num">স্থিতি</th><th class="text-right"></th></tr></thead>
+                        <tbody>
+                            <template x-for="t in memberLedger(memberView)" :key="'mt-' + t.id">
+                                <tr>
+                                    <td class="whitespace-nowrap tabular-nums" x-text="fmtDate(t.date)"></td>
+                                    <td><span x-text="memberTxLabel(t)"></span><span class="block text-xs text-slate-500" x-text="[t.note, t.received_by].filter(Boolean).join(' · ')"></span></td>
+                                    <td class="num text-green-700" x-text="t.type === 'withdrawal' ? '' : fmt(t.amount)"></td>
+                                    <td class="num text-rose-700" x-text="t.type === 'withdrawal' ? fmt(t.amount) : ''"></td>
+                                    <td class="num font-semibold" x-text="fmt(t.balance)"></td>
+                                    <td class="text-right whitespace-nowrap">
+                                        <button type="button" x-show="t.type === 'deposit'" @click="printMemberReceipt(memberView, [t])" class="nb-icon-btn" title="রশিদ প্রিন্ট" aria-label="রশিদ প্রিন্ট" x-html="icon('printer', 'h-4 w-4')"></button>
+                                        <button type="button" x-show="isAdmin" @click="deleteMemberTx(t)" class="nb-icon-btn hover:bg-red-50 hover:text-red-600" title="মুছুন" aria-label="মুছুন" x-html="icon('trash', 'h-4 w-4')"></button>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-end">
+                    <button type="button" x-show="isAdmin" @click="openMemberTx(memberView, 'withdrawal')" class="nb-btn nb-btn-secondary">উত্তোলন / ফেরত</button>
+                    <button type="button" x-show="isAdmin" @click="openMemberTx(memberView, 'adjustment')" class="nb-btn nb-btn-ghost">সমন্বয় / প্রারম্ভিক জমা</button>
+                    <button type="button" @click="printMemberLedger(memberView)" class="nb-btn nb-btn-secondary"><span x-html="icon('printer', 'h-4 w-4')"></span>খাতা প্রিন্ট</button>
+                    <button type="button" x-show="memberView.status !== 'inactive'" @click="openDeposit(memberView)" class="nb-btn nb-btn-primary">চাঁদা নিন</button>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- ================= MEMBER FORM (admin) ================= -->
+    <div x-show="memberDraft" x-cloak x-transition.opacity
+         class="no-print fixed inset-0 bg-slate-900/55 z-[60] flex items-center justify-center p-4 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-label="সদস্য" @keydown.escape.window="memberDraft && (memberDraft = null)">
+        <template x-if="memberDraft">
+            <form @submit.prevent="saveMember()" class="nb-pop bg-white w-full sm:max-w-lg rounded-xl shadow-2xl p-5 sm:p-6 space-y-3.5">
+                <div class="flex items-start justify-between gap-3">
+                    <h2 class="text-lg font-semibold text-ink" x-text="memberDraft.id ? 'সদস্যের তথ্য এডিট' : 'নতুন সদস্য'"></h2>
+                    <button type="button" @click="memberDraft = null" aria-label="বন্ধ করুন" class="nb-icon-btn -mr-1.5 -mt-1" x-html="icon('close')"></button>
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div class="sm:col-span-2"><label for="mf-name" class="nb-label nb-req">নাম</label><input id="mf-name" type="text" x-model="memberDraft.name" maxlength="80" class="nb-input" required></div>
+                    <div><label for="mf-phone" class="nb-label">মোবাইল নং</label><input id="mf-phone" type="tel" inputmode="tel" x-model="memberDraft.phone" class="nb-input"></div>
+                    <div><label for="mf-join" class="nb-label nb-req">যোগদানের তারিখ</label><input id="mf-join" type="date" x-model="memberDraft.join_date" class="nb-input" required></div>
+                    <div class="sm:col-span-2"><label for="mf-addr" class="nb-label">ঠিকানা</label><input id="mf-addr" type="text" maxlength="200" x-model="memberDraft.address" class="nb-input"></div>
+                    <div><label for="mf-monthly" class="nb-label nb-req">মাসিক চাঁদা</label><input id="mf-monthly" type="number" min="1" step="0.01" x-model="memberDraft.monthly_amount" class="nb-input tabular-nums" required></div>
+                    <div>
+                        <label for="mf-status" class="nb-label">অবস্থা</label>
+                        <select id="mf-status" x-model="memberDraft.status" class="nb-input">
+                            <option value="active">সক্রিয়</option>
+                            <option value="inactive">নিষ্ক্রিয় (সমিতি ছেড়েছেন)</option>
+                        </select>
+                    </div>
+                    <div class="sm:col-span-2"><label for="mf-note" class="nb-label">নোট</label><input id="mf-note" type="text" maxlength="300" x-model="memberDraft.note" class="nb-input"></div>
+                </div>
+                <p class="text-xs text-slate-500">আগে থেকে জমা থাকলে সদস্য যোগের পর তার খাতা থেকে <strong>সমন্বয় / প্রারম্ভিক জমা</strong> দিয়ে বসান।</p>
+                <p class="nb-note is-danger" x-show="memberDraft.error" x-text="memberDraft.error"></p>
+                <div class="flex flex-col gap-2.5 pt-1 sm:flex-row sm:justify-end">
+                    <button type="button" @click="memberDraft = null" class="nb-btn nb-btn-secondary nb-btn-lg">বাতিল</button>
+                    <button type="submit" :disabled="memberDraft.saving" class="nb-btn nb-btn-primary nb-btn-lg" x-text="memberDraft.saving ? 'সেভ হচ্ছে…' : 'সেভ করুন'"></button>
+                </div>
+            </form>
+        </template>
+    </div>
+
+    <!-- ================= DEPOSIT (several months) ================= -->
+    <div x-show="depositDraft" x-cloak x-transition.opacity
+         class="no-print fixed inset-0 bg-slate-900/55 z-[60] flex items-center justify-center p-4 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-label="চাঁদা আদায়" @keydown.escape.window="depositDraft && (depositDraft = null)">
+        <template x-if="depositDraft">
+            <form @submit.prevent="submitDeposit()" class="nb-pop bg-white w-full sm:max-w-lg rounded-xl shadow-2xl p-5 sm:p-6 space-y-3.5">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-lg font-semibold text-ink">চাঁদা আদায়</h2>
+                        <p class="text-xs text-slate-500" x-text="depositDraft.member.name + ' · মাসিক ' + fmt(depositDraft.member.monthly_amount)"></p>
+                    </div>
+                    <button type="button" @click="depositDraft = null" aria-label="বন্ধ করুন" class="nb-icon-btn -mr-1.5 -mt-1" x-html="icon('close')"></button>
+                </div>
+                <div>
+                    <p class="nb-label">কোন কোন মাসের</p>
+                    <div class="flex flex-wrap gap-1.5" x-show="depositDraft.options.length">
+                        <template x-for="month in depositDraft.options" :key="'dm-' + month">
+                            <button type="button" @click="toggleDepositMonth(month)" class="nb-chip" :aria-pressed="depositDraft.months.includes(month)">
+                                <span x-text="monthLabel(month)"></span>
+                                <span class="text-xs opacity-75" x-show="memberMonthPaid(depositDraft.member, month) > 0.005" x-text="'(বাকি ' + fmtNum(memberMonthLeft(depositDraft.member, month)) + ')'"></span>
+                            </button>
+                        </template>
+                    </div>
+                    <p class="text-sm text-slate-500" x-show="!depositDraft.options.length">সব মাসের চাঁদা দেওয়া আছে।</p>
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="dep-amount" class="nb-label">প্রতি মাসে টাকা <span class="nb-opt">(খালি = পুরো)</span></label>
+                        <input id="dep-amount" type="number" min="0.01" step="0.01" x-model="depositDraft.amount" :placeholder="fmtNum(depositDraft.member.monthly_amount)" class="nb-input tabular-nums">
+                    </div>
+                    <div><label for="dep-note" class="nb-label">নোট</label><input id="dep-note" type="text" maxlength="200" x-model="depositDraft.note" class="nb-input"></div>
+                </div>
+                <div class="flex items-baseline justify-between rounded-[12px] bg-green-50 px-3.5 py-2.5">
+                    <span class="text-sm" x-text="bn(depositDraft.months.length) + ' মাস'"></span>
+                    <strong class="text-lg text-green-700 tabular-nums" x-text="fmt(depositTotal)"></strong>
+                </div>
+                <p class="nb-note is-danger" x-show="depositDraft.error" x-text="depositDraft.error"></p>
+                <div class="flex flex-col gap-2.5 pt-1 sm:flex-row sm:justify-end">
+                    <button type="button" @click="depositDraft = null" class="nb-btn nb-btn-secondary nb-btn-lg">বাতিল</button>
+                    <button type="submit" :disabled="depositDraft.saving || !depositDraft.months.length" class="nb-btn nb-btn-primary nb-btn-lg" x-text="depositDraft.saving ? 'সেভ হচ্ছে…' : 'জমা ও রশিদ'"></button>
+                </div>
+            </form>
+        </template>
+    </div>
+
+    <!-- ================= WITHDRAWAL / ADJUSTMENT (admin) ================= -->
+    <div x-show="memberTxDraft" x-cloak x-transition.opacity
+         class="no-print fixed inset-0 bg-slate-900/55 z-[60] flex items-center justify-center p-4 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-label="উত্তোলন" @keydown.escape.window="memberTxDraft && (memberTxDraft = null)">
+        <template x-if="memberTxDraft">
+            <form @submit.prevent="submitMemberTx()" class="nb-pop bg-white w-full sm:max-w-md rounded-xl shadow-2xl p-5 sm:p-6 space-y-3.5">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="text-lg font-semibold text-ink" x-text="memberTxDraft.type === 'withdrawal' ? 'উত্তোলন / ফেরত' : 'সমন্বয় / প্রারম্ভিক জমা'"></h2>
+                        <p class="text-xs text-slate-500" x-text="memberTxDraft.member.name + ' · বর্তমান জমা ' + fmt(memberBalance(memberTxDraft.member))"></p>
+                    </div>
+                    <button type="button" @click="memberTxDraft = null" aria-label="বন্ধ করুন" class="nb-icon-btn -mr-1.5 -mt-1" x-html="icon('close')"></button>
+                </div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label for="mtx-amount" class="nb-label nb-req">টাকা</label>
+                        <input id="mtx-amount" type="number" step="0.01" x-model="memberTxDraft.amount" class="nb-input tabular-nums" required>
+                    </div>
+                    <div><label for="mtx-date" class="nb-label">তারিখ</label><input id="mtx-date" type="date" x-model="memberTxDraft.date" class="nb-input"></div>
+                    <div class="sm:col-span-2">
+                        <label for="mtx-note" class="nb-label nb-req">কারণ</label>
+                        <input id="mtx-note" type="text" maxlength="300" x-model="memberTxDraft.note" class="nb-input" required
+                               :placeholder="memberTxDraft.type === 'withdrawal' ? 'যেমন: চিকিৎসার জন্য ফেরত' : 'যেমন: সফটওয়্যারের আগের জমা'">
+                    </div>
+                </div>
+                <p class="text-xs text-slate-500" x-show="memberTxDraft.type === 'adjustment'">ভুল ঠিক করতে কমাতে হলে টাকার আগে মাইনাস (−) দিন। প্রারম্ভিক জমা বকেয়া চাঁদা থেকেও বাদ যায়।</p>
+                <p class="nb-note is-danger" x-show="memberTxDraft.error" x-text="memberTxDraft.error"></p>
+                <div class="flex flex-col gap-2.5 pt-1 sm:flex-row sm:justify-end">
+                    <button type="button" @click="memberTxDraft = null" class="nb-btn nb-btn-secondary nb-btn-lg">বাতিল</button>
+                    <button type="submit" :disabled="memberTxDraft.saving" class="nb-btn nb-btn-primary nb-btn-lg" x-text="memberTxDraft.saving ? 'সেভ হচ্ছে…' : 'সেভ করুন'"></button>
+                </div>
+            </form>
+        </template>
+    </div>
+
+    <!-- ================= SLIP =================
+         Every printed sheet that is not a memo — see openSlip() in app.js.
+         A direct child of <body> for the same print reason as the receipt
+         modal: the print rule hides every other top-level element. -->
+    <div id="slip-modal" x-show="isSlipOpen" x-cloak x-transition.opacity
+         class="fixed inset-0 bg-slate-900/55 z-[70] flex items-stretch sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+         role="dialog" aria-modal="true" aria-label="রশিদ" @keydown.escape.window="isSlipOpen && closeSlip()">
+        <div class="modal-card nb-pop bg-white w-full sm:max-w-[210mm] sm:rounded-xl shadow-2xl p-4 sm:p-6 sm:my-4 flex flex-col sm:max-h-[92vh] sm:overflow-y-auto">
+            <template x-if="slip">
+                <div id="slip-paper" class="inv-paper">
+                    <h2 class="inv-title" x-text="slip.title"></h2>
+                    <div class="inv-sheet">
+                        <div class="inv-head">
+                            <div class="inv-logo"><img src="/img/logo.svg" alt="" width="100" height="100" class="inv-logo-img"></div>
+                            <div class="inv-org">
+                                <p class="inv-org-name" x-text="shop.invoiceName"></p>
+                                <p class="inv-org-tagline" x-show="shop.tagline" x-text="shop.tagline"></p>
+                                <p class="inv-org-line">ঠিকানা: <span x-text="shop.addressLine1"></span>, <span x-text="shop.addressLine2"></span>।</p>
+                                <p class="inv-org-line" x-show="shop.phones.length">মোবাইল: <span x-text="shop.phones.join(', ')"></span></p>
+                            </div>
+                        </div>
+                        <div class="inv-split inv-parties">
+                            <div>
+                                <template x-for="(line, i) in slip.party" :key="'sp-' + i">
+                                    <p class="inv-party-line"><span x-text="line[0] + ' :'"></span> <strong x-text="line[1]"></strong></p>
+                                </template>
+                            </div>
+                            <div class="inv-meta">
+                                <template x-for="(line, i) in slip.meta" :key="'sm-' + i">
+                                    <p><span x-text="line[0] + ' :'"></span> <strong x-text="line[1]"></strong></p>
+                                </template>
+                            </div>
+                        </div>
+                        <table class="inv-table">
+                            <thead>
+                                <tr>
+                                    <template x-for="(c, i) in slip.columns" :key="'sc-' + i">
+                                        <th :class="slip.align[i] === 'num' ? 'col-money' : c === '#' ? 'col-idx' : ''" x-text="c"></th>
+                                    </template>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template x-for="(row, r) in slip.rows" :key="'sr-' + r">
+                                    <tr>
+                                        <template x-for="(cell, i) in row" :key="'sr-' + r + '-' + i">
+                                            <td class="tabular-nums" :class="slip.align[i] === 'num' ? 'col-money' : slip.columns[i] === '#' ? 'col-idx' : ''" x-text="cell"></td>
+                                        </template>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                        <div class="inv-split inv-footer">
+                            <div>
+                                <template x-if="slip.words">
+                                    <div>
+                                        <p class="inv-words-label">কথায়</p>
+                                        <p class="inv-words-value" x-text="slip.words"></p>
+                                    </div>
+                                </template>
+                                <p class="inv-words-value" x-show="slip.note" x-text="slip.note"></p>
+                            </div>
+                            <div>
+                                <template x-for="(t, i) in slip.totals" :key="'st-' + i">
+                                    <p class="inv-total-line" :class="t[2] && 'is-grand'"><span x-text="t[0]"></span><span class="tabular-nums" x-text="t[1]"></span></p>
+                                </template>
+                            </div>
+                        </div>
+                        <div class="inv-split inv-sign">
+                            <div></div>
+                            <div class="inv-signature">
+                                <p class="inv-signature-name" x-text="'পক্ষে: ' + shop.invoiceName"></p>
+                                <p class="inv-signature-seller" x-show="slip.signer" x-text="slip.signer"></p>
+                                <p class="inv-signature-rule">অনুমোদিত স্বাক্ষর</p>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="inv-credit">Software by kodenvia.com</p>
+                </div>
+            </template>
+            <div class="no-print mt-5 flex flex-col sm:flex-row sm:justify-end gap-2.5 sticky bottom-0 bg-white pt-1 pb-1">
+                <button @click="closeSlip()" class="nb-btn nb-btn-secondary nb-btn-lg order-2 sm:order-1">বন্ধ করুন</button>
+                <button @click="printSlip()" class="nb-btn nb-btn-primary nb-btn-lg order-1 sm:order-2">প্রিন্ট / PDF</button>
+            </div>
         </div>
     </div>
 

@@ -59,15 +59,25 @@ curl and a cookie jar (`POST /api/login`, then the other routes).
 
 ## Status (2026-12-08)
 
-- **Done:** steps 0–2 of PLAN.md.
+- **Done:** steps 0–4 of PLAN.md.
   - Branding and the Bangla UI.
   - Categories: the settings page, product form, products filter, till chips and reports.
   - Customer address on the sale and the memo.
   - The optional scanner setting.
-- **Next:**
-  - Step 3: instalment sales (কিস্তি).
-  - Step 4: somitee (সমিতি) — members, monthly ৳2000 dues, ledgers and withdrawals. The
-    profit-sharing rule is **not decided**; show profit only, and build no distribution.
+  - Step 3, কিস্তি: an instalment sale is an ordinary invoice with `sale_type = 'installment'`
+    plus an `installment_plans` row. The down payment is the invoice's `paid_amount`, and later
+    payments go in `installment_payments`. The schedule is computed (`planSchedule()` in
+    app.js), not stored. `moneyOf()` gives these invoices no ordinary due, and they refuse
+    returns and memo edits. `total_price − cash_price` counts as sales and profit on the sale
+    date, through `invoiceAdjust()` in app.js.
+  - Step 4, সমিতি: `members` and `member_transactions` (deposit / withdrawal / adjustment).
+    These are capital and never reach sales or the P&L. Positive adjustments, such as an
+    opening balance, fill the oldest unpaid months (`memberCoverage()`). The summary shows
+    profit only; there is no distribution.
+  - Non-memo printouts (instalment and চাঁদা receipts, statements, ledgers) go through one
+    slip modal, `#slip-modal` / `openSlip()`.
+- **Next:** step 5, the demo deploy (new Turso database and Vercel project, sample data).
+  The profit-sharing rule is **not decided**; build no distribution until it is.
 - **Still needed from the client:**
   - The shop's phone numbers.
   - A logo file. `public/img/logo.svg` is a placeholder.

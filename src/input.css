@@ -1253,12 +1253,14 @@
     background: #fff !important;
   }
 
-  body.receipt-open > *:not(#receipt-modal) {
+  body.receipt-open > *:not(#receipt-modal),
+  body.slip-open > *:not(#slip-modal) {
     display: none !important;
   }
 
   /* Undo the overlay: no fixed positioning, no dim backdrop, no padding. */
-  #receipt-modal {
+  #receipt-modal,
+  #slip-modal {
     display: block !important;
     position: static !important;
     inset: auto !important;
@@ -1275,7 +1277,8 @@
      ~794px wide, so Tailwind's `sm:` breakpoint still matches while printing
      and `sm:my-4` would silently add 8.4mm — enough on its own to push the
      sheet onto a second page. */
-  #receipt-modal .modal-card {
+  #receipt-modal .modal-card,
+  #slip-modal .modal-card {
     max-width: none !important;
     max-height: none !important;
     width: 100% !important;
@@ -1292,7 +1295,8 @@
      sync. It sizes to its content rather than stretching to fill A4: a short
      receipt should look compact, not pulled apart with a gap in the middle.
      A4 printable height here is 277mm, far more than a receipt needs. */
-  #receipt-paper {
+  #receipt-paper,
+  #slip-paper {
     min-height: 0;
     border: 0 !important;
     padding: 0 !important;
@@ -1337,7 +1341,10 @@
 
   #receipt-modal,
   #receipt-modal .modal-card,
-  #receipt-paper {
+  #receipt-paper,
+  #slip-modal,
+  #slip-modal .modal-card,
+  #slip-paper {
     transform: none !important;
     opacity: 1 !important;
   }

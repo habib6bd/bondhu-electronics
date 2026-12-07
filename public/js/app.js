@@ -207,7 +207,8 @@ const PAGES = {
   dashboard: { hash: '', title: 'ড্যাশবোর্ড' },
   sale: { hash: 'sales/new', title: 'নতুন বিক্রি', group: 'sales' },
   sales: { hash: 'sales', title: 'বিক্রির তালিকা', group: 'sales' },
-  collections: { hash: 'sales/collections', title: 'বাকি আদায়', group: 'sales' },
+  collections: { hash: 'sales/collections', title: 'আদায়', group: 'sales' },
+  installments: { hash: 'installments', title: 'কিস্তি' },
   // adminOnly: staff are sent to the dashboard, and the sidebar leaves it out.
   purchase: { hash: 'purchases/new', title: 'নতুন ক্রয়', group: 'purchases', adminOnly: true },
   purchases: { hash: 'purchases', title: 'ক্রয়ের তালিকা', group: 'purchases' },
@@ -223,6 +224,9 @@ const PAGES = {
   rpnl: { hash: 'reports/profit-loss', title: 'লাভ-ক্ষতি', group: 'reports' },
   rstock: { hash: 'reports/stock', title: 'স্টক রিপোর্ট', group: 'reports' },
   rexpenses: { hash: 'reports/expenses', title: 'খরচের রিপোর্ট', group: 'reports' },
+  msummary: { hash: 'somitee', title: 'সমিতির সারাংশ', group: 'somitee' },
+  members: { hash: 'somitee/members', title: 'সমিতির সদস্য', group: 'somitee' },
+  mdues: { hash: 'somitee/dues', title: 'মাসিক চাঁদা', group: 'somitee' },
   users: { hash: 'users', title: 'ইউজার', adminOnly: true },
   settings: { hash: 'settings', title: 'সেটিং', adminOnly: true },
 };
@@ -242,6 +246,7 @@ function pageFromHash(hash) {
 const NAV = [
   { page: 'dashboard', label: 'ড্যাশবোর্ড', emoji: '🏠' },
   { group: 'sales', label: 'বিক্রি', emoji: '🛒', children: ['sale', 'sales', 'collections'] },
+  { page: 'installments', label: 'কিস্তি', emoji: '📅' },
   { group: 'purchases', label: 'ক্রয়', emoji: '🚚', children: ['purchase', 'purchases'] },
   { group: 'stock', label: 'পণ্য ও স্টক', emoji: '📦', children: ['products', 'lowstock'] },
   { page: 'customers', label: 'কাস্টমার', emoji: '👥' },
@@ -251,6 +256,7 @@ const NAV = [
   { page: 'warranty', label: 'ওয়ারেন্টি ক্লেইম', emoji: '🛡️' },
   { page: 'faulty', label: 'নষ্ট মাল ও সাপ্লায়ার', emoji: '🛠️' },
   { group: 'reports', label: 'রিপোর্ট', emoji: '📊', children: ['rsales', 'rpnl', 'rstock', 'rexpenses'] },
+  { group: 'somitee', label: 'সমিতি', emoji: '🤝', children: ['msummary', 'members', 'mdues'] },
   { page: 'users', label: 'ইউজার', emoji: '👤' },
   { page: 'settings', label: 'সেটিং', emoji: '⚙️' },
 ];
@@ -266,6 +272,9 @@ const PAGE_EMOJI = {
   rpnl: '💰',
   rstock: '📦',
   rexpenses: '💸',
+  msummary: '🤝',
+  members: '🧑‍🤝‍🧑',
+  mdues: '🗓️',
 };
 
 /* ---------------------------------------------------------------- icons
@@ -354,8 +363,49 @@ function blankSale() {
     payment_method: 'cash',
     // The round-off, 1010 → 1000. Blank is none.
     discount: '',
+    // 'cash' or 'installment' (কিস্তি). The inst_* fields are the plan; blank
+    // total means the cash price, blank monthly means worked out, blank start
+    // means the sale date and blank due day that date's day of the month.
+    mode: 'cash',
+    inst_total: '',
+    inst_down: '',
+    inst_months: 6,
+    inst_monthly: '',
+    inst_start: '',
+    inst_due_day: '',
+    guarantor_name: '',
+    guarantor_contact: '',
   };
 }
+
+// The current month as YYYY-MM, local time.
+function thisMonth() {
+  return todayLocal().slice(0, 7);
+}
+
+// YYYY-MM plus n months.
+function addMonthKey(month, n) {
+  const total = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+}
+
+// Months from a to b inclusive, as YYYY-MM; empty when b is before a.
+function monthsBetween(a, b) {
+  const out = [];
+  for (let m = a; m <= b && out.length < 600; m = addMonthKey(m, 1)) out.push(m);
+  return out;
+}
+
+/* The date instalment n falls due: due_day of the month n months after the
+   plan's start, or that month's last day when it is shorter. Must match the
+   description of installment_plans in server.js. */
+function installmentDate(start, n, dueDay) {
+  const month = addMonthKey(String(start).slice(0, 7), n);
+  const last = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  return `${month}-${String(Math.min(Number(dueDay) || 1, last)).padStart(2, '0')}`;
+}
+
+const BN_MONTH_NAMES = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
 
 // The "add an item" row above the cart. Price is per piece, matching the
 // invoice's "Price/ Unit" column; the line amount is derived, never typed.
@@ -781,6 +831,42 @@ function shopApp() {
     paymentError: '',
     savingPayment: false,
 
+    // ------------------------------------------------------------- কিস্তি
+    // Plans and their payments as the server sends them. Each invoice sold on
+    // কিস্তি also gets its plan as inv.plan — see loadData().
+    installmentPlans: [],
+    installmentPayments: [],
+    // The installments page: 'running' | 'month' | 'overdue' | 'closed' | 'all'.
+    instFilter: 'running',
+    instSearch: '',
+    // The plan dialog: { id, amount, note, error, saving, edit } or null.
+    planDialog: null,
+
+    // ------------------------------------------------------------- সমিতি
+    members: [],
+    memberTx: [],
+    memberSearch: '',
+    memberShowInactive: false,
+    // The month the মাসিক চাঁদা page shows, YYYY-MM.
+    duesMonth: thisMonth(),
+    // Add / edit a member: { id, name, phone, address, join_date,
+    // monthly_amount, status, note, error, saving } or null.
+    memberDraft: null,
+    // A member's ledger on screen: the member's id, or null.
+    memberViewId: null,
+    // চাঁদা for several months: { member, months, amount, note, error, saving }.
+    depositDraft: null,
+    // A withdrawal or adjustment: { member, type, amount, date, note, error, saving }.
+    memberTxDraft: null,
+    // Collecting one month in one click — the id being saved, so the button
+    // can say so and a double click does not pay twice.
+    collectingMember: null,
+
+    // A printable slip (instalment receipt, statement, চাঁদা receipt, member
+    // ledger) — see openSlip(). Printed on its own, like the memo.
+    isSlipOpen: false,
+    slip: null,
+
     toast: { show: false, message: '', type: 'success' },
     toastTimer: null,
     refreshTimer: null,
@@ -951,6 +1037,7 @@ function shopApp() {
       if (name === 'lowstock') return this.lowStockItems.length;
       if (name === 'warranty') return this.openClaimCount;
       if (name === 'faulty') return this.faultyQueue.length;
+      if (name === 'installments') return this.overduePlans.length;
       return 0;
     },
 
@@ -1217,6 +1304,86 @@ function shopApp() {
       }
     },
 
+    /* ----------------------------------------------- the sale on কিস্তি
+
+       The same rules as validateInstallment() in server.js, worked out as the
+       shopkeeper types so the plan is visible before it is saved. */
+    get isInstallmentSale() {
+      return this.sale.mode === 'installment';
+    },
+
+    // Blank is the cash price: a plan with no extra charged.
+    get instTotal() {
+      const t = Number(this.sale.inst_total);
+      return this.sale.inst_total === '' || !Number.isFinite(t) ? this.salePayable : round2(t);
+    },
+
+    get instDown() {
+      const d = Number(this.sale.inst_down);
+      return this.sale.inst_down === '' || !Number.isFinite(d) ? 0 : round2(d);
+    },
+
+    get instRest() {
+      return Math.max(0, round2(this.instTotal - this.instDown));
+    },
+
+    get instMonths() {
+      const m = Number(this.sale.inst_months);
+      return Number.isInteger(m) && m > 0 ? m : 0;
+    },
+
+    get instMonthlyAuto() {
+      return this.instMonths ? Math.ceil(this.instRest / this.instMonths) : 0;
+    },
+
+    get instMonthly() {
+      const m = Number(this.sale.inst_monthly);
+      return this.sale.inst_monthly === '' || !Number.isFinite(m) ? this.instMonthlyAuto : round2(m);
+    },
+
+    // The last instalment takes what is left, so it can be smaller.
+    get instLast() {
+      return round2(this.instRest - this.instMonthly * (this.instMonths - 1));
+    },
+
+    // The profit on credit: what the plan charges above the cash price.
+    get instExtra() {
+      return Math.max(0, round2(this.instTotal - this.salePayable));
+    },
+
+    get instStart() {
+      return this.sale.inst_start || this.sale.date || todayLocal();
+    },
+
+    get instDueDay() {
+      const d = Number(this.sale.inst_due_day);
+      return this.sale.inst_due_day === '' || !Number.isInteger(d) ? Number(this.instStart.slice(8, 10)) : d;
+    },
+
+    get instFirstDate() {
+      return installmentDate(this.instStart, 1, this.instDueDay);
+    },
+
+    get instLastDate() {
+      return installmentDate(this.instStart, this.instMonths || 1, this.instDueDay);
+    },
+
+    // Why the plan cannot be saved as it stands, or ''.
+    get instError() {
+      if (!this.cart.length) return '';
+      if (this.instTotal < this.salePayable - PAID_EPSILON) return `কিস্তির মোট দাম নগদ দামের (${this.fmt(this.salePayable)}) চেয়ে কম হতে পারে না।`;
+      if (this.instDown < 0) return 'ডাউন পেমেন্ট শূন্য বা তার বেশি হতে হবে।';
+      if (this.instDown >= this.instTotal - PAID_EPSILON) return 'ডাউন পেমেন্ট কিস্তির মোট দামের চেয়ে কম হতে হবে।';
+      if (!this.instMonths || this.instMonths > 60) return 'কিস্তির মাস ১ থেকে ৬০-এর মধ্যে হতে হবে।';
+      if (!(this.instMonthly > 0)) return 'মাসিক কিস্তি শূন্যের বেশি হতে হবে।';
+      if (this.instMonthly * this.instMonths < this.instRest - PAID_EPSILON) {
+        return `${bnDigits(this.instMonths)} মাসে ${this.fmt(this.instMonthly)} করে দিলে ${this.fmt(this.instRest)} শোধ হয় না।`;
+      }
+      if (this.instLast <= PAID_EPSILON) return `মাসিক ${this.fmt(this.instMonthly)} হলে ${bnDigits(this.instMonths)} মাস লাগে না — মাস বা কিস্তি কমান।`;
+      if (!(this.instDueDay >= 1 && this.instDueDay <= 31)) return 'কিস্তির তারিখ (মাসের দিন) ১ থেকে ৩১-এর মধ্যে হতে হবে।';
+      return '';
+    },
+
     // The customer's whole balance once this sale is saved.
     get saleCurrentBalance() {
       return Math.max(0, round2(this.salePreviousDue + this.salePayable - this.saleReceived));
@@ -1430,7 +1597,7 @@ function shopApp() {
 
     // Today's sales less today's returns, whichever day those were sold.
     get todaysRevenue() {
-      return this.todaysSales.reduce((sum, inv) => sum + this.invoiceTotal(inv) - this.invoiceRoundOff(inv), 0) - this.todaysReturns;
+      return this.todaysSales.reduce((sum, inv) => sum + this.invoiceTotal(inv) - this.invoiceAdjust(inv), 0) - this.todaysReturns;
     },
 
     get todaysReturns() {
@@ -1576,7 +1743,7 @@ function shopApp() {
       const known = (inv?.lines || []).map((l) => this.saleProfit(l)).filter((p) => p !== null);
       if (!known.length) return null;
       const back = (inv.returns || []).reduce((sum, r) => sum + this.returnProfitOf(r.lines), 0);
-      return known.reduce((a, b) => a + b, 0) - back - this.invoiceRoundOff(inv);
+      return known.reduce((a, b) => a + b, 0) - back - this.invoiceAdjust(inv);
     },
 
     // Below-list-price on the lines, plus the receipt's round-off.
@@ -1610,8 +1777,26 @@ function shopApp() {
       return this.invoicePaidIn(inv) - this.invoiceRefunded(inv);
     },
 
+    // An instalment invoice owes nothing here: its balance is its plan's,
+    // and counting it twice would put it in the বাকি lists as well.
     invoiceDue(inv) {
+      if (inv?.sale_type === 'installment') return 0;
       return Math.max(0, this.invoiceNet(inv) - this.invoicePaid(inv));
+    },
+
+    /* What a sale on কিস্তি earned above its cash price. Counted as sales and
+       as profit on the day of the sale, like any credit sale — see
+       invoiceAdjust(). 0 for every other invoice. */
+    installmentExtra(inv) {
+      const p = inv?.plan;
+      return p ? Math.max(0, round2(Number(p.total_price) - Number(p.cash_price))) : 0;
+    },
+
+    /* What comes off the lines to give the invoice's real takings: the
+       round-off, less any instalment extra. Every revenue and profit sum
+       subtracts this; discount totals keep using invoiceRoundOff(). */
+    invoiceAdjust(inv) {
+      return this.invoiceRoundOff(inv) - this.installmentExtra(inv);
     },
 
     // Same epsilon as the server's validatePaidAmount: a total summed from
@@ -1726,6 +1911,11 @@ function shopApp() {
        before dues were tracked gets no word at all — see invoiceTracksPayment
        — rather than a PAID the shop cannot stand behind. */
     invoiceStatus(inv) {
+      if (inv?.plan) {
+        return inv.plan.status === 'closed'
+          ? { label: 'কিস্তি শোধ', tone: 'is-success' }
+          : { label: this.planOverdue(inv.plan) > PAID_EPSILON ? 'কিস্তি বকেয়া' : 'কিস্তি', tone: this.planOverdue(inv.plan) > PAID_EPSILON ? 'is-danger' : 'is-warning' };
+      }
       if (this.invoiceFullyReturned(inv)) return { label: 'ফেরত', tone: 'is-neutral' };
       if (this.isInvoiceDue(inv)) return { label: 'বাকি', tone: 'is-danger' };
       if (this.invoiceTracksPayment(inv)) return { label: 'পরিশোধিত', tone: 'is-success' };
@@ -1753,7 +1943,7 @@ function shopApp() {
     get totalRevenue() {
       return this.sales.reduce((sum, s) => sum + Number(s.total_price || 0), 0)
         - this.returnLines.reduce((sum, rl) => sum + Number(rl.amount || 0), 0)
-        - this.invoices.reduce((sum, inv) => sum + this.invoiceRoundOff(inv), 0);
+        - this.invoices.reduce((sum, inv) => sum + this.invoiceAdjust(inv), 0);
     },
 
     // What was bought, less what went back to the dealer for a refund or
@@ -1989,13 +2179,13 @@ function shopApp() {
     // did I sell on this day".
     get rangeRevenue() {
       return this.filteredLines.reduce((sum, l) => sum + Number(l.total_price || 0), 0)
-        - this.filteredInvoices.reduce((sum, inv) => sum + this.invoiceRoundOff(inv), 0);
+        - this.filteredInvoices.reduce((sum, inv) => sum + this.invoiceAdjust(inv), 0);
     },
 
     // Less the profit on anything returned in the range — see filteredReturns.
     get rangeProfit() {
       return this.profitOf(this.filteredLines) - this.filteredReturns.reduce((sum, r) => sum + this.returnProfitOf(r.lines), 0)
-        - this.filteredInvoices.reduce((sum, inv) => sum + this.invoiceRoundOff(inv), 0);
+        - this.filteredInvoices.reduce((sum, inv) => sum + this.invoiceAdjust(inv), 0);
     },
 
     get rangeDiscount() {
@@ -2107,7 +2297,7 @@ function shopApp() {
     // Profit on every sale ever, less what returns took back.
     get totalSalesProfit() {
       return this.profitOf(this.sales) - this.returnProfitOf(this.returnLines)
-        - this.invoices.reduce((sum, inv) => sum + this.invoiceRoundOff(inv), 0);
+        - this.invoices.reduce((sum, inv) => sum + this.invoiceAdjust(inv), 0);
     },
 
     // Softly flags a head that sounds like stock buying, which belongs in Dealer
@@ -2162,7 +2352,7 @@ function shopApp() {
           byKey.set(key, row);
         }
         row.invoices += 1;
-        row.total += this.invoiceNet(inv);
+        row.total += this.invoiceNet(inv) + this.installmentExtra(inv);
         row.paid += this.invoicePaid(inv);
         row.due += this.invoiceDue(inv);
         // The name on their most recent invoice.
@@ -2254,8 +2444,8 @@ function shopApp() {
       for (const inv of this.filteredInvoices) {
         const r = day(inv.date);
         r.invoices += 1;
-        r.sold += this.invoiceTotal(inv) - this.invoiceRoundOff(inv);
-        r.profit += this.profitOf(inv.lines) - this.invoiceRoundOff(inv);
+        r.sold += this.invoiceTotal(inv) - this.invoiceAdjust(inv);
+        r.profit += this.profitOf(inv.lines) - this.invoiceAdjust(inv);
         r.discount += this.invoiceDiscount(inv);
         r.due += this.invoiceDue(inv);
       }
@@ -2358,7 +2548,7 @@ function shopApp() {
       for (const inv of this.invoices) {
         const d = byDate.get(inv.date);
         if (d) {
-          d.sold += this.invoiceTotal(inv) - this.invoiceRoundOff(inv);
+          d.sold += this.invoiceTotal(inv) - this.invoiceAdjust(inv);
           d.invoices += 1;
         }
       }
@@ -2722,7 +2912,13 @@ function shopApp() {
         this.movements = data.stock_movements || [];
         this.faultyUnits = data.faulty_units || [];
         this.duePayments = data.due_payments || [];
+        this.installmentPlans = data.installment_plans || [];
+        this.installmentPayments = data.installment_payments || [];
+        this.members = data.members || [];
+        this.memberTx = data.member_transactions || [];
         this.invoices = buildInvoices(data.invoices || [], this.sales, this.returns, this.returnLines, this.claims);
+        const planByInvoice = new Map(this.installmentPlans.map((p) => [Number(p.invoice_id), p]));
+        for (const inv of this.invoices) inv.plan = planByInvoice.get(Number(inv.id)) || null;
         this.purchases = data.purchases || [];
         this.expenses = data.expenses || [];
         // A sale or a return changes serial statuses too. Refetched now when
@@ -3003,7 +3199,16 @@ function shopApp() {
         this.notify('ছাড় শূন্য বা তার বেশি হতে হবে, আর মোটের চেয়ে বেশি নয়।', 'error');
         return;
       }
-      if (this.saleReceived > this.salePayable + this.salePreviousDue + PAID_EPSILON) {
+      if (this.isInstallmentSale) {
+        if (!String(this.sale.customer_name || '').trim() || !String(this.sale.customer_contact || '').trim()) {
+          this.notify('কিস্তিতে বিক্রির জন্য কাস্টমারের নাম আর মোবাইল নং দিতে হবে।', 'error');
+          return;
+        }
+        if (this.instError) {
+          this.notify(this.instError, 'error');
+          return;
+        }
+      } else if (this.saleReceived > this.salePayable + this.salePreviousDue + PAID_EPSILON) {
         this.notify(this.salePreviousDue > 0
           ? `নেওয়া টাকা ${this.fmt(this.salePayable + this.salePreviousDue)}-এর বেশি হতে পারে না — এই বিক্রি আর আগের বাকি মিলিয়ে।`
           : `পরিশোধ মোট টাকা ${this.fmt(this.salePayable)}-এর বেশি হতে পারে না।`, 'error');
@@ -3036,9 +3241,22 @@ function shopApp() {
             // Blank means paid in full, so send the total rather than null —
             // null would record the invoice as untracked and print no label,
             // and a cash sale deserves its PAID receipt.
-            paid_amount: this.saleReceived,
+            // On কিস্তি what is taken at the counter is the down payment.
+            paid_amount: this.isInstallmentSale ? this.instDown : this.saleReceived,
             discount: this.saleRoundOff,
             payment_method: this.sale.payment_method,
+            installment: this.isInstallmentSale
+              ? {
+                  total_price: this.instTotal,
+                  down_payment: this.instDown,
+                  months: this.instMonths,
+                  monthly_amount: this.instMonthly,
+                  start_date: this.instStart,
+                  due_day: this.instDueDay,
+                  guarantor_name: this.sale.guarantor_name,
+                  guarantor_contact: this.sale.guarantor_contact,
+                }
+              : null,
             items: this.cart.map((l) => ({
               item_name: l.item_name,
               quantity: Number(l.quantity),
@@ -3657,6 +3875,11 @@ function shopApp() {
        `base` is the lines less returns, before the round-off, so the total
        follows the discount as it is typed. */
     openPayment(inv) {
+      // A কিস্তি invoice is paid through its plan, not the memo.
+      if (inv?.plan) {
+        this.openPlan(inv.plan);
+        return;
+      }
       const cents = (n) => Math.round(n * 100) / 100;
       const discount = Number(inv.discount || 0);
       this.paymentDraft = {
@@ -3793,6 +4016,10 @@ function shopApp() {
        out here to show and again on the server, which is the one that counts. */
 
     openReturn(inv, { saleId = null } = {}) {
+      if (inv?.plan) {
+        this.notify('কিস্তির মেমোর পণ্য ফেরত নেওয়া যায় না।', 'error');
+        return;
+      }
       const rows = (inv?.lines || [])
         .map((line) => ({
           line,
@@ -4195,6 +4422,11 @@ function shopApp() {
         out.push({ key: 'due', tone: 'bg-[#fef3c7]', emoji: '💵',
           label: `${this.fmt(amount)} এখনো বাকি`, sub: `${bnDigits(due.length)}টি মেমোতে`,
           run: () => { this.saleSearch = ''; this.saleStatus = 'due'; this.setDateRange('all'); this.go('sales'); } });
+      }
+      if (this.overduePlans.length) {
+        out.push({ key: 'installments', tone: 'bg-[#fee2e2]', emoji: '📅',
+          label: `${this.fmt(this.instOverdueTotal)} কিস্তি বকেয়া`, sub: `${bnDigits(this.overduePlans.length)} জনের কিস্তির তারিখ পেরিয়ে গেছে`,
+          run: () => { this.instFilter = 'overdue'; this.go('installments'); } });
       }
       if (this.openClaimCount) {
         out.push({ key: 'claims', tone: 'bg-[#dbeafe]', emoji: '🛡️',
@@ -4735,6 +4967,775 @@ function shopApp() {
       } finally {
         dlg.saving = false;
       }
+    },
+
+    /* ================================================================ কিস্তি
+
+       Nothing about the schedule is stored: each instalment's date comes from
+       the plan (installmentDate), and the money paid so far covers the
+       instalments in order. So a part payment leaves one instalment partly
+       paid, and an early payment simply covers the next ones. */
+
+    planPayments(p) {
+      const id = Number(p?.id);
+      return this.installmentPayments.filter((x) => Number(x.plan_id) === id);
+    },
+
+    planPaid(p) {
+      return round2(this.planPayments(p).reduce((sum, x) => sum + Number(x.amount), 0));
+    },
+
+    // Down payment and instalments together.
+    planReceived(p) {
+      return round2(Number(p?.down_payment || 0) + this.planPaid(p));
+    },
+
+    planBalance(p) {
+      return Math.max(0, round2(Number(p?.total_price || 0) - this.planReceived(p)));
+    },
+
+    planRest(p) {
+      return round2(Number(p.total_price) - Number(p.down_payment));
+    },
+
+    /* Every instalment: { n, date, amount, paid, left, state }, where state is
+       'paid', 'partial', 'overdue' (its date has passed and something is
+       left) or 'upcoming'. */
+    planSchedule(p) {
+      if (!p) return [];
+      const months = Number(p.months);
+      const monthly = Number(p.monthly_amount);
+      const rest = this.planRest(p);
+      const today = todayLocal();
+      let pool = this.planPaid(p);
+      const rows = [];
+      for (let n = 1; n <= months; n += 1) {
+        const amount = n < months ? monthly : round2(rest - monthly * (months - 1));
+        const paid = Math.min(amount, Math.max(0, round2(pool)));
+        pool = round2(pool - paid);
+        const left = round2(amount - paid);
+        const date = installmentDate(p.start_date, n, p.due_day);
+        const state = left <= PAID_EPSILON ? 'paid' : date < today ? 'overdue' : paid > PAID_EPSILON ? 'partial' : 'upcoming';
+        rows.push({ n, date, amount, paid, left, state });
+      }
+      return rows;
+    },
+
+    // What should have been paid by today and was not.
+    planOverdue(p) {
+      if (!p || p.status === 'closed') return 0;
+      return round2(this.planSchedule(p).filter((r) => r.state === 'overdue').reduce((sum, r) => sum + r.left, 0));
+    },
+
+    planOverdueCount(p) {
+      if (!p || p.status === 'closed') return 0;
+      return this.planSchedule(p).filter((r) => r.state === 'overdue').length;
+    },
+
+    // The first instalment not yet fully paid, or null once it is all paid.
+    planNext(p) {
+      return this.planSchedule(p).find((r) => r.left > PAID_EPSILON) || null;
+    },
+
+    planEndDate(p) {
+      return p ? installmentDate(p.start_date, Number(p.months), p.due_day) : '';
+    },
+
+    // Something still to pay in the current month, or earlier.
+    planDueThisMonth(p) {
+      if (!p || p.status === 'closed') return false;
+      const month = thisMonth();
+      return this.planSchedule(p).some((r) => r.left > PAID_EPSILON && r.date.slice(0, 7) <= month);
+    },
+
+    planStateLabel(state) {
+      return { paid: 'পরিশোধ', partial: 'আংশিক', overdue: 'বকেয়া', upcoming: 'আসছে' }[state] || state;
+    },
+
+    planStateTone(state) {
+      return { paid: 'is-success', partial: 'is-warning', overdue: 'is-danger', upcoming: 'is-neutral' }[state] || '';
+    },
+
+    get runningPlans() {
+      return this.installmentPlans.filter((p) => p.status !== 'closed');
+    },
+
+    get overduePlans() {
+      return this.runningPlans.filter((p) => this.planOverdue(p) > PAID_EPSILON);
+    },
+
+    get plansDueThisMonth() {
+      return this.runningPlans.filter((p) => this.planDueThisMonth(p));
+    },
+
+    get filteredPlans() {
+      const q = this.instSearch.trim().toLowerCase().replace(/^#/, '');
+      const list = {
+        running: this.runningPlans,
+        month: this.plansDueThisMonth,
+        overdue: this.overduePlans,
+        closed: this.installmentPlans.filter((p) => p.status === 'closed'),
+      }[this.instFilter] || this.installmentPlans;
+      const rows = list.filter((p) => {
+        if (!q) return true;
+        return [p.customer_name, p.customer_contact, p.guarantor_name, String(p.invoice_id)]
+          .some((v) => String(v || '').toLowerCase().includes(q));
+      });
+      // The most urgent first: the earliest unpaid instalment.
+      if (this.instFilter === 'closed' || this.instFilter === 'all') return rows;
+      return [...rows].sort((a, b) => (this.planNext(a)?.date || '9').localeCompare(this.planNext(b)?.date || '9'));
+    },
+
+    get instOutstanding() {
+      return round2(this.runningPlans.reduce((sum, p) => sum + this.planBalance(p), 0));
+    },
+
+    get instOverdueTotal() {
+      return round2(this.overduePlans.reduce((sum, p) => sum + this.planOverdue(p), 0));
+    },
+
+    get instCollectedThisMonth() {
+      const month = thisMonth();
+      return round2(this.installmentPayments.filter((x) => String(x.date).startsWith(month)).reduce((sum, x) => sum + Number(x.amount), 0));
+    },
+
+    get installmentCollectedToday() {
+      const today = todayLocal();
+      return round2(this.installmentPayments.filter((x) => x.date === today).reduce((sum, x) => sum + Number(x.amount), 0));
+    },
+
+    planById(id) {
+      return this.installmentPlans.find((p) => Number(p.id) === Number(id)) || null;
+    },
+
+    get planOpen() {
+      return this.planDialog ? this.planById(this.planDialog.id) : null;
+    },
+
+    openPlan(p) {
+      this.isReceiptOpen = false;
+      this.planDialog = {
+        id: p.id, amount: '', note: '', error: '', saving: false,
+        edit: false, guarantor_name: p.guarantor_name || '', guarantor_contact: p.guarantor_contact || '',
+        customer_address: p.customer_address || '', due_day: p.due_day,
+      };
+    },
+
+    openPlanByInvoice(invoiceId) {
+      const p = this.installmentPlans.find((x) => Number(x.invoice_id) === Number(invoiceId));
+      if (p) this.openPlan(p);
+    },
+
+    closePlan() {
+      this.planDialog = null;
+    },
+
+    // The amount box's shortcuts: the next instalment, or everything left.
+    fillPlanAmount(kind) {
+      const p = this.planOpen;
+      if (!p || !this.planDialog) return;
+      this.planDialog.amount = kind === 'all' ? this.planBalance(p) : this.planNext(p)?.left || '';
+    },
+
+    async submitPlanPayment() {
+      const d = this.planDialog;
+      const p = this.planOpen;
+      if (!d || !p || d.saving) return;
+      const amount = Number(asciiDigits(d.amount));
+      if (!(amount > 0)) {
+        d.error = 'টাকার অঙ্ক দিন।';
+        return;
+      }
+      if (amount > this.planBalance(p) + PAID_EPSILON) {
+        d.error = `বাকি ${this.fmt(this.planBalance(p))}, এর বেশি নেওয়া যাবে না।`;
+        return;
+      }
+      d.saving = true;
+      d.error = '';
+      try {
+        const res = await fetch(`/api/installments/${p.id}/payments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount, note: d.note }),
+        });
+        if (!res.ok) throw new Error(await this.describeFailure(res, 'কিস্তি আদায় সেভ করা যায়নি।'));
+        const out = await res.json();
+        await this.loadData({ quiet: true });
+        d.amount = '';
+        d.note = '';
+        this.notify(out.status === 'closed' ? 'কিস্তি আদায় হয়েছে — পুরো শোধ, কিস্তি বন্ধ।' : 'কিস্তি আদায় হয়েছে।');
+        const pay = this.installmentPayments.find((x) => Number(x.id) === Number(out.id));
+        if (pay) this.printInstallmentReceipt(this.planById(p.id), pay);
+      } catch (err) {
+        d.error = err.message;
+      } finally {
+        d.saving = false;
+      }
+    },
+
+    async deleteInstallmentPayment(x) {
+      if (!window.confirm(`${this.fmt(x.amount)} আদায়টি (${this.fmtDate(x.date)}) মুছবেন?`)) return;
+      const res = await fetch(`/api/installment-payments/${x.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        this.notify(await this.describeFailure(res, 'মোছা যায়নি।'), 'error');
+        return;
+      }
+      this.notify('আদায়টি মুছে ফেলা হয়েছে।');
+      await this.loadData({ quiet: true });
+    },
+
+    async savePlanDetails() {
+      const d = this.planDialog;
+      if (!d) return;
+      d.saving = true;
+      d.error = '';
+      try {
+        const res = await fetch(`/api/installments/${d.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            guarantor_name: d.guarantor_name, guarantor_contact: d.guarantor_contact,
+            customer_address: d.customer_address, due_day: Number(asciiDigits(d.due_day)),
+          }),
+        });
+        if (!res.ok) throw new Error(await this.describeFailure(res, 'সেভ করা যায়নি।'));
+        await this.loadData({ quiet: true });
+        d.edit = false;
+        this.notify('কিস্তির তথ্য সেভ হয়েছে।');
+      } catch (err) {
+        d.error = err.message;
+      } finally {
+        d.saving = false;
+      }
+    },
+
+    /* --------------------------------------------- the day's collections
+
+       What came into the till over the date range, by where it came from:
+       money taken at the sale itself (down payments included), dues collected
+       later, and কিস্তি collected — less refunds handed back. সমিতির চাঁদা is
+       capital, not takings, and is left out on purpose. */
+
+    // Money handed over at the sale: what is on the receipt now, less what
+    // was added or taken off it later through due_payments.
+    cashAtSale(inv) {
+      const later = this.duePayments.filter((x) => Number(x.invoice_id) === Number(inv.id)).reduce((sum, x) => sum + Number(x.amount), 0);
+      return round2(this.invoicePaidIn(inv) - later);
+    },
+
+    get rangeSaleCash() {
+      return round2(this.invoices.filter((inv) => this.inDateRange(inv)).reduce((sum, inv) => sum + this.cashAtSale(inv), 0));
+    },
+
+    get rangeDueCollected() {
+      return round2(this.duePayments.filter((x) => this.inDateRange(x)).reduce((sum, x) => sum + Number(x.amount), 0));
+    },
+
+    get rangeInstallmentPayments() {
+      const q = this.collectionSearch.trim().toLowerCase().replace(/^#/, '');
+      return this.installmentPayments
+        .filter((x) => this.inDateRange(x))
+        .map((x) => ({ ...x, plan: this.planById(x.plan_id) }))
+        .filter((x) => !q || [x.plan?.customer_name, x.plan?.customer_contact, String(x.plan?.invoice_id), x.collected_by]
+          .some((v) => String(v || '').toLowerCase().includes(q)))
+        .reverse();
+    },
+
+    get rangeInstCollected() {
+      return round2(this.installmentPayments.filter((x) => this.inDateRange(x)).reduce((sum, x) => sum + Number(x.amount), 0));
+    },
+
+    get rangeCashRefunds() {
+      return round2(this.returns.filter((r) => this.inDateRange(r)).reduce((sum, r) => sum + Number(r.refund_amount || 0), 0));
+    },
+
+    get rangeCashTotal() {
+      return round2(this.rangeSaleCash + this.rangeDueCollected + this.rangeInstCollected - this.rangeCashRefunds);
+    },
+
+    /* ================================================================ সমিতি
+
+       Capital = deposits + adjustments − withdrawals. চাঁদা owed runs from
+       the month a member joined to this month (or the month they left), less
+       deposits and adjustments — the same rule as the server's. */
+
+    monthLabel(month) {
+      if (!/^\d{4}-\d{2}$/.test(String(month || ''))) return month || '—';
+      return `${BN_MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${bnDigits(month.slice(0, 4))}`;
+    },
+
+    memberById(id) {
+      return this.members.find((m) => Number(m.id) === Number(id)) || null;
+    },
+
+    memberTxOf(m) {
+      const id = Number(m?.id);
+      return this.memberTx.filter((t) => Number(t.member_id) === id);
+    },
+
+    memberSum(m, type) {
+      return round2(this.memberTxOf(m).filter((t) => t.type === type).reduce((sum, t) => sum + Number(t.amount), 0));
+    },
+
+    memberBalance(m) {
+      return round2(this.memberSum(m, 'deposit') + this.memberSum(m, 'adjustment') - this.memberSum(m, 'withdrawal'));
+    },
+
+    // The last month a member owes চাঁদা for: this month, or the month they left.
+    memberLastMonth(m) {
+      const now = thisMonth();
+      const left = m?.left_date ? String(m.left_date).slice(0, 7) : '';
+      return left && left < now ? left : now;
+    },
+
+    memberExpected(m) {
+      const months = monthsBetween(String(m.join_date).slice(0, 7), this.memberLastMonth(m)).length;
+      return round2(months * Number(m.monthly_amount));
+    },
+
+    memberDue(m) {
+      return Math.max(0, round2(this.memberExpected(m) - this.memberSum(m, 'deposit') - this.memberSum(m, 'adjustment')));
+    },
+
+    /* How much of each month is paid, from joining onward: চাঁদা tagged with
+       that month, then any adjustments (an opening balance, say) filling the
+       oldest months still short. So the months shown unpaid always add up to
+       memberDue(). Months paid ahead keep their tagged amount. */
+    memberCoverage(m) {
+      const tagged = new Map();
+      for (const t of this.memberTxOf(m)) {
+        if (t.type === 'deposit' && t.month) tagged.set(t.month, round2((tagged.get(t.month) || 0) + Number(t.amount)));
+      }
+      const monthly = Number(m.monthly_amount);
+      let pool = Math.max(0, this.memberSum(m, 'adjustment'));
+      const out = new Map(tagged);
+      for (const month of monthsBetween(String(m.join_date).slice(0, 7), this.memberLastMonth(m))) {
+        if (pool <= PAID_EPSILON) break;
+        const give = Math.min(pool, Math.max(0, round2(monthly - (tagged.get(month) || 0))));
+        if (give > 0) out.set(month, round2((out.get(month) || 0) + give));
+        pool = round2(pool - give);
+      }
+      return out;
+    },
+
+    memberMonthPaid(m, month) {
+      return this.memberCoverage(m).get(month) || 0;
+    },
+
+    // Only চাঁদা tagged with the month — what the server checks a deposit against.
+    memberMonthTagged(m, month) {
+      return round2(this.memberTxOf(m).filter((t) => t.type === 'deposit' && t.month === month).reduce((sum, t) => sum + Number(t.amount), 0));
+    },
+
+    memberMonthLeft(m, month) {
+      return Math.max(0, round2(Number(m.monthly_amount) - this.memberMonthPaid(m, month)));
+    },
+
+    // Whether they were a member that month.
+    memberInMonth(m, month) {
+      if (String(m.join_date).slice(0, 7) > month) return false;
+      return !m.left_date || String(m.left_date).slice(0, 7) >= month;
+    },
+
+    // Months not yet paid in full, from joining to `upto` (this month by default).
+    memberUnpaidMonths(m, upto = this.memberLastMonth(m)) {
+      return monthsBetween(String(m.join_date).slice(0, 7), upto).filter((month) => this.memberMonthLeft(m, month) > PAID_EPSILON);
+    },
+
+    get somiteeCapital() {
+      return round2(this.members.reduce((sum, m) => sum + this.memberBalance(m), 0));
+    },
+
+    get memberRows() {
+      const capital = this.somiteeCapital;
+      return this.members.map((m) => {
+        const balance = this.memberBalance(m);
+        return {
+          m,
+          deposits: this.memberSum(m, 'deposit') + this.memberSum(m, 'adjustment'),
+          withdrawn: this.memberSum(m, 'withdrawal'),
+          balance,
+          due: this.memberDue(m),
+          share: capital > PAID_EPSILON ? (balance / capital) * 100 : 0,
+        };
+      });
+    },
+
+    get filteredMemberRows() {
+      const q = this.memberSearch.trim().toLowerCase();
+      return this.memberRows.filter((r) => {
+        if (!this.memberShowInactive && r.m.status === 'inactive') return false;
+        if (!q) return true;
+        return [r.m.name, r.m.phone, r.m.address].some((v) => String(v || '').toLowerCase().includes(q));
+      });
+    },
+
+    get activeMembers() {
+      return this.members.filter((m) => m.status !== 'inactive');
+    },
+
+    get somiteeDepositsTotal() {
+      return round2(this.memberTx.filter((t) => t.type !== 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0));
+    },
+
+    get somiteeWithdrawalsTotal() {
+      return round2(this.memberTx.filter((t) => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0));
+    },
+
+    get somiteeDueTotal() {
+      return round2(this.members.reduce((sum, m) => sum + this.memberDue(m), 0));
+    },
+
+    // The মাসিক চাঁদা page: everyone who was a member in duesMonth.
+    get duesRows() {
+      const month = this.duesMonth;
+      return this.members
+        .filter((m) => this.memberInMonth(m, month))
+        .map((m) => ({ m, paid: this.memberMonthPaid(m, month), left: this.memberMonthLeft(m, month) }));
+    },
+
+    get duesExpected() {
+      return round2(this.duesRows.reduce((sum, r) => sum + Number(r.m.monthly_amount), 0));
+    },
+
+    get duesCollected() {
+      return round2(this.duesRows.reduce((sum, r) => sum + r.paid, 0));
+    },
+
+    shiftDuesMonth(n) {
+      this.duesMonth = addMonthKey(this.duesMonth || thisMonth(), n);
+    },
+
+    get memberView() {
+      return this.memberViewId ? this.memberById(this.memberViewId) : null;
+    },
+
+    // The ledger with a running balance, oldest first.
+    memberLedger(m) {
+      let balance = 0;
+      return [...this.memberTxOf(m)]
+        .sort((a, b) => String(a.date).localeCompare(String(b.date)) || Number(a.id) - Number(b.id))
+        .map((t) => {
+          balance = round2(balance + (t.type === 'withdrawal' ? -1 : 1) * Number(t.amount));
+          return { ...t, balance };
+        });
+    },
+
+    memberTxLabel(t) {
+      if (t.type === 'deposit') return `চাঁদা — ${this.monthLabel(t.month)}`;
+      if (t.type === 'withdrawal') return 'উত্তোলন / ফেরত';
+      if (t.type === 'adjustment') return Number(t.amount) < 0 ? 'সমন্বয় (কমানো)' : 'সমন্বয় / প্রারম্ভিক জমা';
+      return t.type;
+    },
+
+    openMemberLedger(m) {
+      this.memberViewId = m.id;
+    },
+
+    openMemberForm(m = null) {
+      this.memberDraft = m
+        ? { id: m.id, name: m.name, phone: m.phone || '', address: m.address || '', join_date: m.join_date,
+            monthly_amount: m.monthly_amount, status: m.status, note: m.note || '', error: '', saving: false }
+        : { id: null, name: '', phone: '', address: '', join_date: todayLocal(), monthly_amount: 2000, status: 'active', note: '', error: '', saving: false };
+    },
+
+    async saveMember() {
+      const d = this.memberDraft;
+      if (!d || d.saving) return;
+      d.saving = true;
+      d.error = '';
+      try {
+        const res = await fetch(d.id ? `/api/members/${d.id}` : '/api/members', {
+          method: d.id ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...d, monthly_amount: Number(asciiDigits(d.monthly_amount)) }),
+        });
+        if (!res.ok) throw new Error(await this.describeFailure(res, 'সদস্য সেভ করা যায়নি।'));
+        await this.loadData({ quiet: true });
+        this.notify(d.id ? 'সদস্যের তথ্য সেভ হয়েছে।' : `${d.name} সদস্য হিসেবে যোগ হয়েছেন।`);
+        this.memberDraft = null;
+      } catch (err) {
+        d.error = err.message;
+      } finally {
+        d.saving = false;
+      }
+    },
+
+    // One click: the member's চাঁদা for that month, in full, then the receipt.
+    async collectMonth(m, month) {
+      if (this.collectingMember) return;
+      this.collectingMember = m.id;
+      try {
+        const left = this.memberMonthLeft(m, month);
+        await this.postDeposit({ member: m, months: [month], amount: left < Number(m.monthly_amount) - PAID_EPSILON ? left : '', note: '' });
+      } catch (err) {
+        this.notify(err.message, 'error');
+      } finally {
+        this.collectingMember = null;
+      }
+    },
+
+    async postDeposit(d) {
+      const res = await fetch('/api/members/deposits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          member_id: d.member.id,
+          months: d.months,
+          amount: d.amount === '' ? null : Number(asciiDigits(d.amount)),
+          note: d.note,
+        }),
+      });
+      if (!res.ok) throw new Error(await this.describeFailure(res, 'চাঁদা সেভ করা যায়নি।'));
+      const out = await res.json();
+      await this.loadData({ quiet: true });
+      this.notify(`${d.member.name}-এর ${bnDigits(d.months.length)} মাসের চাঁদা জমা হয়েছে।`);
+      const ids = new Set((out.ids || []).map(Number));
+      this.printMemberReceipt(this.memberById(d.member.id), this.memberTx.filter((t) => ids.has(Number(t.id))));
+    },
+
+    // Several months at once: the unpaid ones up to this month, plus the
+    // next three, so a member can also pay ahead.
+    openDeposit(m) {
+      const options = this.memberUnpaidMonths(m, addMonthKey(thisMonth(), 3));
+      this.depositDraft = {
+        member: m,
+        options,
+        months: this.memberUnpaidMonths(m).slice(0, 1),
+        amount: '',
+        note: '',
+        error: '',
+        saving: false,
+      };
+    },
+
+    toggleDepositMonth(month) {
+      const d = this.depositDraft;
+      d.months = d.months.includes(month) ? d.months.filter((x) => x !== month) : [...d.months, month].sort();
+    },
+
+    get depositTotal() {
+      const d = this.depositDraft;
+      if (!d) return 0;
+      if (d.amount !== '') return round2(Number(asciiDigits(d.amount)) * d.months.length || 0);
+      return round2(d.months.reduce((sum, month) => sum + this.memberMonthLeft(d.member, month), 0));
+    },
+
+    async submitDeposit() {
+      const d = this.depositDraft;
+      if (!d || d.saving) return;
+      if (!d.months.length) {
+        d.error = 'অন্তত একটি মাস বেছে নিন।';
+        return;
+      }
+      // A month partly paid takes only what is left of it.
+      const partly = d.months.some((month) => this.memberMonthPaid(d.member, month) > PAID_EPSILON);
+      if (partly && d.amount === '' && d.months.length > 1) {
+        d.error = 'আংশিক দেওয়া মাস আলাদা করে নিন।';
+        return;
+      }
+      if (partly && d.amount === '') d.amount = this.memberMonthLeft(d.member, d.months[0]);
+      d.saving = true;
+      d.error = '';
+      try {
+        await this.postDeposit(d);
+        this.depositDraft = null;
+      } catch (err) {
+        d.error = err.message;
+      } finally {
+        if (this.depositDraft) d.saving = false;
+      }
+    },
+
+    openMemberTx(m, type) {
+      this.memberTxDraft = { member: m, type, amount: '', date: todayLocal(), note: type === 'adjustment' ? 'প্রারম্ভিক জমা' : '', error: '', saving: false };
+    },
+
+    async submitMemberTx() {
+      const d = this.memberTxDraft;
+      if (!d || d.saving) return;
+      d.saving = true;
+      d.error = '';
+      try {
+        const res = await fetch(`/api/members/${d.member.id}/transactions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: d.type, amount: Number(asciiDigits(d.amount)), date: d.date, note: d.note }),
+        });
+        if (!res.ok) throw new Error(await this.describeFailure(res, 'সেভ করা যায়নি।'));
+        await this.loadData({ quiet: true });
+        this.notify(d.type === 'withdrawal' ? 'উত্তোলন লেখা হয়েছে।' : 'সমন্বয় লেখা হয়েছে।');
+        this.memberTxDraft = null;
+      } catch (err) {
+        d.error = err.message;
+      } finally {
+        if (this.memberTxDraft) d.saving = false;
+      }
+    },
+
+    async deleteMemberTx(t) {
+      if (!window.confirm(`${this.memberTxLabel(t)} — ${this.fmt(t.amount)} মুছবেন?`)) return;
+      const res = await fetch(`/api/member-transactions/${t.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        this.notify(await this.describeFailure(res, 'মোছা যায়নি।'), 'error');
+        return;
+      }
+      this.notify('লেনদেনটি মুছে ফেলা হয়েছে।');
+      await this.loadData({ quiet: true });
+    },
+
+    /* ================================================================ slips
+
+       One printable sheet for everything that is not a memo: a কিস্তি
+       receipt or statement, a চাঁদা receipt, a member's ledger. Built as plain
+       rows of already-formatted text, so the markup is one template:
+       { title, no, date, party: [[label, value]], meta: [[label, value]],
+         columns: [label], align: ['', 'num'…], rows: [[cell…]],
+         totals: [[label, value, grand?]], note, filename } */
+
+    openSlip(slip) {
+      this.isReceiptOpen = false;
+      this.slip = slip;
+      this.isSlipOpen = true;
+    },
+
+    closeSlip() {
+      this.isSlipOpen = false;
+      document.title = this.baseTitle;
+    },
+
+    async printSlip() {
+      await this.$nextTick();
+      const images = [...document.querySelectorAll('#slip-paper img')];
+      await Promise.race([
+        Promise.all(images.map((img) => img.decode().catch(() => {}))),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      document.title = this.slip?.filename || this.baseTitle;
+      window.print();
+    },
+
+    planParty(p) {
+      return [
+        ['নাম', p.customer_name],
+        ['মোবাইল নং', p.customer_contact || '—'],
+        ['ঠিকানা', p.customer_address || '—'],
+        ...(p.guarantor_name ? [['জামিনদার', [p.guarantor_name, p.guarantor_contact].filter(Boolean).join(', ')]] : []),
+      ];
+    },
+
+    printInstallmentReceipt(p, x) {
+      if (!p || !x) return;
+      // Everything up to and including this payment, so a reprint later
+      // still shows the balance as it was that day.
+      const upto = this.planPayments(p).filter((y) => Number(y.id) <= Number(x.id));
+      const paidUpto = round2(Number(p.down_payment) + upto.reduce((sum, y) => sum + Number(y.amount), 0));
+      const balance = Math.max(0, round2(Number(p.total_price) - paidUpto));
+      const next = this.planNext(p);
+      this.openSlip({
+        title: 'কিস্তি আদায়ের রশিদ',
+        no: `কি-${x.id}`,
+        date: x.date,
+        party: this.planParty(p),
+        meta: [['রশিদ নং', bnDigits(`কি-${x.id}`)], ['মেমো নং', bnDigits(p.invoice_id)], ['তারিখ', this.fmtDateDMY(x.date)], ['সময়', this.fmtTime(x.time)]],
+        columns: ['বিবরণ', 'টাকা'],
+        align: ['', 'num'],
+        rows: [[`কিস্তি আদায়${x.note ? ` (${x.note})` : ''}`, this.fmtNum(x.amount)]],
+        totals: [
+          ['কিস্তির মোট দাম', this.fmt(p.total_price)],
+          ['মোট পরিশোধ (ডাউন পেমেন্টসহ)', this.fmt(paidUpto)],
+          ['বাকি', this.fmt(balance), true],
+          ...(balance > PAID_EPSILON && next && Number(x.id) === Math.max(...this.planPayments(p).map((y) => Number(y.id)))
+            ? [['পরের কিস্তি', `${this.fmtDateDMY(next.date)} · ${this.fmt(next.left)}`]]
+            : []),
+        ],
+        words: this.amountInWords(x.amount),
+        signer: x.collected_by,
+        note: balance <= PAID_EPSILON ? 'সব কিস্তি পরিশোধ হয়েছে। ধন্যবাদ।' : '',
+        filename: `Kisti-${p.invoice_id}-${x.id}-${x.date}`,
+      });
+    },
+
+    printPlanStatement(p) {
+      if (!p) return;
+      const sched = this.planSchedule(p);
+      this.openSlip({
+        title: 'কিস্তির হিসাব বিবরণী',
+        no: '',
+        date: todayLocal(),
+        party: this.planParty(p),
+        meta: [['মেমো নং', bnDigits(p.invoice_id)], ['বিক্রির তারিখ', this.fmtDateDMY(this.invoices.find((i) => Number(i.id) === Number(p.invoice_id))?.date)],
+          ['কিস্তি', `${bnDigits(p.months)} মাস × ${this.fmtNum(p.monthly_amount)}`], ['শেষ হবে', this.fmtDateDMY(this.planEndDate(p))]],
+        columns: ['#', 'তারিখ', 'কিস্তি', 'পরিশোধ', 'বাকি', 'অবস্থা'],
+        align: ['', '', 'num', 'num', 'num', ''],
+        rows: sched.map((r) => [bnDigits(r.n), this.fmtDateDMY(r.date), this.fmtNum(r.amount), this.fmtNum(r.paid), this.fmtNum(r.left), this.planStateLabel(r.state)]),
+        totals: [
+          ['কিস্তির মোট দাম', this.fmt(p.total_price)],
+          ['ডাউন পেমেন্ট', this.fmt(p.down_payment)],
+          ['কিস্তিতে পরিশোধ', this.fmt(this.planPaid(p))],
+          ['বাকি', this.fmt(this.planBalance(p)), true],
+          ...(this.planOverdue(p) > PAID_EPSILON ? [['মেয়াদোত্তীর্ণ বকেয়া', this.fmt(this.planOverdue(p))]] : []),
+        ],
+        note: p.status === 'closed' ? `সব কিস্তি পরিশোধ — ${this.fmtDateDMY(p.closed_date)}` : '',
+        filename: `Kisti-statement-${p.invoice_id}-${todayLocal()}`,
+      });
+    },
+
+    memberParty(m) {
+      return [['সদস্য', m.name], ['মোবাইল নং', m.phone || '—'], ['ঠিকানা', m.address || '—']];
+    },
+
+    printMemberReceipt(m, txs) {
+      if (!m || !txs?.length) return;
+      const total = round2(txs.reduce((sum, t) => sum + Number(t.amount), 0));
+      const first = txs[0];
+      this.openSlip({
+        title: 'সমিতির চাঁদা আদায়ের রশিদ',
+        no: `স-${first.id}`,
+        date: first.date,
+        party: this.memberParty(m),
+        meta: [['রশিদ নং', bnDigits(`স-${first.id}`)], ['তারিখ', this.fmtDateDMY(first.date)], ['সময়', this.fmtTime(first.time)], ['মাসিক চাঁদা', this.fmt(m.monthly_amount)]],
+        columns: ['মাস', 'টাকা'],
+        align: ['', 'num'],
+        rows: txs.map((t) => [this.monthLabel(t.month), this.fmtNum(t.amount)]),
+        totals: [
+          ['মোট', this.fmt(total), true],
+          ['সদস্যের মোট জমা', this.fmt(this.memberBalance(m))],
+          ['বকেয়া চাঁদা', this.fmt(this.memberDue(m))],
+        ],
+        words: this.amountInWords(total),
+        signer: first.received_by,
+        filename: `Somitee-${m.name}-${first.date}`,
+      });
+    },
+
+    printMemberLedger(m) {
+      if (!m) return;
+      this.openSlip({
+        title: 'সদস্যের খাতা',
+        no: '',
+        date: todayLocal(),
+        party: this.memberParty(m),
+        meta: [['যোগদান', this.fmtDateDMY(m.join_date)], ['মাসিক চাঁদা', this.fmt(m.monthly_amount)],
+          ['অবস্থা', m.status === 'inactive' ? `নিষ্ক্রিয় (${this.fmtDateDMY(m.left_date)})` : 'সক্রিয়'], ['প্রিন্টের তারিখ', this.fmtDateDMY(todayLocal())]],
+        columns: ['তারিখ', 'বিবরণ', 'জমা', 'উত্তোলন', 'স্থিতি'],
+        align: ['', '', 'num', 'num', 'num'],
+        rows: this.memberLedger(m).map((t) => [
+          this.fmtDateDMY(t.date),
+          this.memberTxLabel(t) + (t.note ? ` — ${t.note}` : ''),
+          t.type === 'withdrawal' ? '' : this.fmtNum(t.amount),
+          t.type === 'withdrawal' ? this.fmtNum(t.amount) : '',
+          this.fmtNum(t.balance),
+        ]),
+        totals: [
+          ['মোট জমা', this.fmt(this.memberSum(m, 'deposit') + this.memberSum(m, 'adjustment'))],
+          ['মোট উত্তোলন', this.fmt(this.memberSum(m, 'withdrawal'))],
+          ['বর্তমান জমা', this.fmt(this.memberBalance(m)), true],
+          ['বকেয়া চাঁদা', this.fmt(this.memberDue(m))],
+        ],
+        filename: `Somitee-ledger-${m.name}-${todayLocal()}`,
+      });
     },
 
     // ------------------------------------------------------- receipt/print

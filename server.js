@@ -362,6 +362,16 @@ async function migrate() {
   await run(`CREATE INDEX IF NOT EXISTS idx_due_payments_date ON due_payments(date)`);
   await run(`CREATE INDEX IF NOT EXISTS idx_due_payments_invoice ON due_payments(invoice_id)`);
 
+  /* 'installment' marks an invoice sold on কিস্তি; NULL is an ordinary sale.
+     An instalment invoice's balance lives in installment_plans, never in the
+     ordinary due, so it is not counted twice. See moneyOf(). */
+  await addColumnIfMissing('invoices', 'sale_type', 'TEXT');
+  await run(`CREATE INDEX IF NOT EXISTS idx_inst_plans_invoice ON installment_plans(invoice_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_inst_payments_plan ON installment_payments(plan_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_inst_payments_date ON installment_payments(date)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_member_tx_member ON member_transactions(member_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_member_tx_month ON member_transactions(month)`);
+
   await linkLegacySales();
 }
 
@@ -445,7 +455,7 @@ async function linkLegacySales() {
    need, since each awaited statement completes before the next is issued. */
 /* Bump whenever setup() or migrate() gains a step. A database already at this
    version skips the whole migration on boot. */
-const SCHEMA_VERSION = '2026-12-08-categories';
+const SCHEMA_VERSION = '2026-12-08-installments-somitee';
 
 // One read instead of ~20 statements, several of which take a write lock even
 // when they end up changing nothing. On Vercel every cold start runs this, each
@@ -704,6 +714,82 @@ async function setup() {
   await run(`CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL
+  )`);
+
+  /* A sale on কিস্তি. The invoice holds the goods at their cash price; this
+     holds the instalment deal. total_price − cash_price is the extra charged
+     for paying over time, counted as profit on the day of the sale.
+
+     No schedule is stored: instalment n falls due on due_day of the month n
+     months after start_date, and payments cover the instalments in order.
+     That makes part payments and early payments need no bookkeeping.
+
+     Balance = total_price − down_payment − every installment_payments row.
+     At zero the plan closes by itself: status 'closed', closed_date set.
+     The customer is a copy from the sale, so renaming them on another
+     receipt never changes a plan already agreed. */
+  await run(`CREATE TABLE IF NOT EXISTS installment_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id INTEGER NOT NULL,
+    customer_name TEXT NOT NULL,
+    customer_contact TEXT,
+    customer_address TEXT,
+    guarantor_name TEXT,
+    guarantor_contact TEXT,
+    cash_price REAL NOT NULL,
+    total_price REAL NOT NULL,
+    down_payment REAL NOT NULL DEFAULT 0,
+    months INTEGER NOT NULL,
+    monthly_amount REAL NOT NULL,
+    start_date TEXT NOT NULL,
+    due_day INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running',
+    closed_date TEXT,
+    created_by TEXT
+  )`);
+
+  // Money taken on a plan after the sale. The down payment is not here — it
+  // was taken at the counter and is the invoice's paid_amount.
+  await run(`CREATE TABLE IF NOT EXISTS installment_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    date TEXT NOT NULL,
+    time TEXT,
+    collected_by TEXT,
+    note TEXT
+  )`);
+
+  /* সমিতি. Members put money into the business every month; that money is
+     capital, not sales, so nothing here reaches revenue or profit. A member
+     who leaves is marked inactive (left_date), never deleted — their ledger
+     stays. */
+  await run(`CREATE TABLE IF NOT EXISTS members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    phone TEXT,
+    address TEXT,
+    join_date TEXT NOT NULL,
+    monthly_amount REAL NOT NULL DEFAULT 2000,
+    status TEXT NOT NULL DEFAULT 'active',
+    left_date TEXT,
+    note TEXT
+  )`);
+
+  /* type: 'deposit'    — চাঁদা, for the month in `month` (YYYY-MM)
+           'withdrawal' — money paid back to the member, with the reason
+           'adjustment' — an opening balance or a correction, + or −
+     'profit_share' will join these once the sharing rule is decided. */
+  await run(`CREATE TABLE IF NOT EXISTS member_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    amount REAL NOT NULL,
+    month TEXT,
+    date TEXT NOT NULL,
+    time TEXT,
+    note TEXT,
+    received_by TEXT
   )`);
 
   await run(`CREATE TABLE IF NOT EXISTS admin (
@@ -1019,7 +1105,8 @@ app.get('/api/data', async (req, res) => {
     // The destructure order must match the Promise.all order exactly; getting it
     // wrong is the one silent way to break this — inventory would arrive as
     // expenses and every figure on the dashboard would be nonsense.
-    const [inventory, invoices, sales, purchases, expenses, returns, returnLines, claims, movements, faultyUnits, duePayments, categories, settings] = await Promise.all([
+    const [inventory, invoices, sales, purchases, expenses, returns, returnLines, claims, movements, faultyUnits, duePayments, categories, settings,
+      plans, planPayments, members, memberTx] = await Promise.all([
       // defective_serials is the faulty count of a serial-tracked product, the
       // counterpart of defective_quantity for goods without serials.
       all(`SELECT i.*,
@@ -1050,11 +1137,16 @@ app.get('/api/data', async (req, res) => {
       all('SELECT * FROM due_payments ORDER BY id DESC'),
       all('SELECT * FROM categories ORDER BY name COLLATE NOCASE'),
       readSettings(),
+      all('SELECT * FROM installment_plans ORDER BY id DESC'),
+      all('SELECT * FROM installment_payments ORDER BY id'),
+      all('SELECT * FROM members ORDER BY name COLLATE NOCASE'),
+      all('SELECT * FROM member_transactions ORDER BY date, id'),
     ]);
     res.json({
       inventory, invoices, sales, purchases, expenses, returns,
       return_lines: returnLines, warranty_claims: claims, stock_movements: movements, faulty_units: faultyUnits,
       due_payments: duePayments, categories, settings,
+      installment_plans: plans, installment_payments: planPayments, members, member_transactions: memberTx,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1335,6 +1427,88 @@ async function upsertPurchasedProduct(q, body, addQty) {
   return { product: await q.get(`SELECT * FROM inventory WHERE item_name = ?`, [name]), cost };
 }
 
+/* Bangla digits for the messages below, which the shopkeeper reads as is:
+   bnNum(1500) -> "১৫০০", bnMonth('2026-11') -> "নভেম্বর ২০২৬". */
+const BN_MONTHS = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+const bnNum = (v) => String(typeof v === 'number' ? round2(v) : v).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+const bnMonth = (m) => `${BN_MONTHS[Number(String(m).slice(5, 7)) - 1] || m} ${bnNum(String(m).slice(0, 4))}`;
+
+/* ===========================================================================
+   কিস্তি — instalment sales.
+   =========================================================================== */
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/* Checks the instalment half of a sale. Returns { error } or the plan's
+   fields. `payable` is the cash price after the round-off; the instalment
+   price may not be below it, and what is above it is the profit on credit.
+   Must agree with the sale form's own checks in app.js. */
+function validateInstallment(raw, { payable, date, customer_name, customer_contact }) {
+  if (!customer_name) return { error: 'কিস্তিতে বিক্রির জন্য কাস্টমারের নাম দিতে হবে।' };
+  if (!customer_contact) return { error: 'কিস্তিতে বিক্রির জন্য কাস্টমারের মোবাইল নং দিতে হবে।' };
+
+  const total = round2(Number(raw.total_price));
+  const down = raw.down_payment == null || String(raw.down_payment).trim() === '' ? 0 : round2(Number(raw.down_payment));
+  const months = Number(raw.months);
+  if (!Number.isFinite(total) || total <= 0) return { error: 'কিস্তির মোট দাম দিতে হবে।' };
+  if (total < payable - PAID_EPSILON) {
+    return { error: `কিস্তির মোট দাম নগদ দামের (${bnNum(payable)}) চেয়ে কম হতে পারে না।` };
+  }
+  if (!Number.isFinite(down) || down < 0) return { error: 'ডাউন পেমেন্ট শূন্য বা তার বেশি হতে হবে।' };
+  if (down >= total - PAID_EPSILON) return { error: 'ডাউন পেমেন্ট কিস্তির মোট দামের চেয়ে কম হতে হবে — নাহলে এটা নগদ বিক্রি।' };
+  if (!Number.isInteger(months) || months < 1 || months > 60) return { error: 'কিস্তির মাস ১ থেকে ৬০-এর মধ্যে হতে হবে।' };
+
+  const rest = round2(total - down);
+  const auto = Math.ceil(rest / months);
+  const monthly = raw.monthly_amount == null || String(raw.monthly_amount).trim() === '' ? auto : round2(Number(raw.monthly_amount));
+  if (!Number.isFinite(monthly) || monthly <= 0) return { error: 'মাসিক কিস্তি শূন্যের বেশি হতে হবে।' };
+  // Every instalment but the last is the monthly figure, and the last is
+  // what is left — which has to be more than nothing and no more than it.
+  if (monthly * months < rest - PAID_EPSILON) {
+    return { error: `${bnNum(months)} মাসে ${bnNum(monthly)} করে দিলে বাকি ${bnNum(rest)} শোধ হয় না।` };
+  }
+  if (monthly * (months - 1) >= rest - PAID_EPSILON) {
+    return { error: `মাসিক কিস্তি ${bnNum(monthly)} হলে ${bnNum(months)} মাস লাগে না — মাস কমান বা কিস্তি কমান।` };
+  }
+
+  const start = String(raw.start_date || date || todayLocal());
+  if (!DATE_PATTERN.test(start)) return { error: 'কিস্তি শুরুর তারিখ সঠিক নয়।' };
+  const dueDay = raw.due_day == null || String(raw.due_day).trim() === '' ? Number(start.slice(8, 10)) : Number(raw.due_day);
+  if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return { error: 'কিস্তির তারিখ (মাসের দিন) ১ থেকে ৩১-এর মধ্যে হতে হবে।' };
+
+  return {
+    total_price: total,
+    down_payment: down,
+    months,
+    monthly_amount: monthly,
+    start_date: start,
+    due_day: dueDay,
+    guarantor_name: String(raw.guarantor_name ?? '').trim().slice(0, 80) || null,
+    guarantor_contact: String(raw.guarantor_contact ?? '').trim().slice(0, 30) || null,
+  };
+}
+
+// A plan with what has been paid on it, inside the caller's transaction.
+async function planMoney(q, planId) {
+  const plan = await q.get(`SELECT * FROM installment_plans WHERE id = ?`, [planId]);
+  if (!plan) return null;
+  const row = await q.get(`SELECT COALESCE(SUM(amount), 0) AS paid FROM installment_payments WHERE plan_id = ?`, [planId]);
+  const paid = round2(Number(row.paid));
+  const balance = Math.max(0, round2(Number(plan.total_price) - Number(plan.down_payment) - paid));
+  return { plan, paid, balance };
+}
+
+// Opens or closes a plan to match its balance — closed exactly when paid off.
+async function syncPlanStatus(q, planId) {
+  const m = await planMoney(q, planId);
+  if (!m) return null;
+  if (m.balance <= PAID_EPSILON && m.plan.status !== 'closed') {
+    await q.run(`UPDATE installment_plans SET status = 'closed', closed_date = ? WHERE id = ?`, [todayLocal(), planId]);
+  } else if (m.balance > PAID_EPSILON && m.plan.status === 'closed') {
+    await q.run(`UPDATE installment_plans SET status = 'running', closed_date = NULL WHERE id = ?`, [planId]);
+  }
+  return planMoney(q, planId);
+}
+
 // API: Record a Sale — one invoice, any number of items
 //
 // The time of sale is stamped here, not sent by the browser. The form used to
@@ -1439,6 +1613,14 @@ app.post('/api/sales', async (req, res) => {
   const method = validatePaymentMethod(body.payment_method);
   if (method.error) return res.status(400).json({ error: method.error });
 
+  // A sale on কিস্তি. null for an ordinary sale.
+  let installment = null;
+  if (body.installment) {
+    const plan = validateInstallment(body.installment, { payable, date, customer_name, customer_contact });
+    if (plan.error) return res.status(400).json({ error: plan.error });
+    installment = plan;
+  }
+
   /* All or nothing. An invoice whose third line failed must not leave the first
      two recorded and their stock deducted — the shop would be short on stock
      with no receipt to show for it. Nor may a serial be marked sold on an
@@ -1450,12 +1632,16 @@ app.post('/api/sales', async (req, res) => {
       /* The customer's earlier receipts still owing money, read before this
          one exists. Their total is printed as Previous Balance. Money handed
          over beyond this invoice pays them off, oldest first. */
-      const owing = (await customerInvoices(q, customer_name, customer_contact)).filter((m) => m.due > PAID_EPSILON);
-      const previousDue = round2(owing.reduce((sum, m) => sum + m.due, 0));
+      // An instalment sale takes only its down payment at the counter and
+      // touches no older receipt, so it carries no Previous Balance either.
+      const owing = installment
+        ? []
+        : (await customerInvoices(q, customer_name, customer_contact)).filter((m) => m.due > PAID_EPSILON);
+      const previousDue = installment ? null : round2(owing.reduce((sum, m) => sum + m.due, 0));
 
-      let paidHere = received.paid_amount;
+      let paidHere = installment ? installment.down_payment : received.paid_amount;
       let extra = 0;
-      if (paidHere !== null) {
+      if (paidHere !== null && !installment) {
         if (paidHere > payable + previousDue + PAID_EPSILON) {
           throw new Refusal(
             400,
@@ -1481,14 +1667,25 @@ app.post('/api/sales', async (req, res) => {
 
       const invoice = await q.run(
         `INSERT INTO invoices (customer_name, customer_contact, customer_address, date, sale_time, comment, paid_amount, payment_method, sold_by,
-                               discount, previous_due, applied_to_previous)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               discount, previous_due, applied_to_previous, sale_type)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         // sold_by comes from the session, never the request: the till cannot
         // put someone else's name on a sale.
         [customer_name, customer_contact, customer_address, date, time, comment, paidHere, method.payment_method, displayName(req.user),
-          round2(discount), previousDue, applied]
+          round2(discount), previousDue, applied, installment ? 'installment' : null]
       );
       const invoiceId = invoice.lastID;
+
+      if (installment) {
+        await q.run(
+          `INSERT INTO installment_plans (invoice_id, customer_name, customer_contact, customer_address, guarantor_name, guarantor_contact,
+                                          cash_price, total_price, down_payment, months, monthly_amount, start_date, due_day, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [invoiceId, customer_name, customer_contact, customer_address, installment.guarantor_name, installment.guarantor_contact,
+            payable, installment.total_price, installment.down_payment, installment.months, installment.monthly_amount,
+            installment.start_date, installment.due_day, displayName(req.user)]
+        );
+      }
 
       for (const { m, give } of plan) {
         await q.run(`UPDATE invoices SET paid_amount = ? WHERE id = ?`, [round2(m.paidIn + give), m.id]);
@@ -1927,7 +2124,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // Everything invoiceMoney() needs, one row per invoice, in a single query so a
 // customer with a long history costs one round trip, not four per receipt.
 const MONEY_SQL = `
-  SELECT v.id, v.paid_amount, v.discount,
+  SELECT v.id, v.paid_amount, v.discount, v.sale_type,
          (SELECT COALESCE(SUM(total_price), 0) FROM sales WHERE invoice_id = v.id) AS gross,
          (SELECT COALESCE(SUM(rl.amount), 0) FROM return_lines rl JOIN returns r ON r.id = rl.return_id
            WHERE r.invoice_id = v.id) AS back,
@@ -1946,7 +2143,10 @@ function moneyOf(row) {
   const net = Math.max(0, gross - back - discount);
   const paidIn = row.paid_amount == null ? gross - discount : Number(row.paid_amount);
   const paid = paidIn - refunded;
-  return { id: Number(row.id), gross, back, discount, refunded, net, paidIn, paid, due: Math.max(0, round2(net - paid)) };
+  // An instalment invoice owes nothing here: its balance is the plan's.
+  const installment = row.sale_type === 'installment';
+  const due = installment ? 0 : Math.max(0, round2(net - paid));
+  return { id: Number(row.id), gross, back, discount, refunded, net, paidIn, paid, due, installment };
 }
 
 async function invoiceMoney(q, invoiceId) {
@@ -2009,6 +2209,9 @@ async function recordReturn(q, invoiceId, rawLines, reason) {
 
   const money = await invoiceMoney(q, invoiceId);
   if (!money) throw new Refusal(404, 'এই মেমোটি আর নেই।');
+  // The plan was agreed on these goods; taking one back would need the plan
+  // renegotiated, which this does not do.
+  if (money.installment) throw new Refusal(409, 'কিস্তির মেমোর পণ্য ফেরত নেওয়া যায় না।');
 
   const lines = [];
   const seen = new Set();
@@ -2995,6 +3198,7 @@ app.put('/api/invoices/:id/payment', async (req, res) => {
       // checked against.
       const money = await invoiceMoney(q, id);
       if (!money) throw new Refusal(404, 'এই মেমোটি আর নেই।');
+      if (money.installment) throw new Refusal(409, 'এটা কিস্তির মেমো — টাকা নিন কিস্তির পাতা থেকে।');
 
       let paid_amount;
       if (body.amount !== undefined) {
@@ -3093,6 +3297,7 @@ app.put('/api/invoices/:id', requireAdmin, async (req, res) => {
     const out = await inWriteTx(async (q) => {
       const money = await invoiceMoney(q, id);
       if (!money) throw new Refusal(404, 'এই মেমোটি আর নেই।');
+      if (money.installment) throw new Refusal(409, 'কিস্তির মেমো এডিট করা যায় না।');
       const was = await q.get(
         `SELECT customer_name, customer_contact, previous_due, applied_to_previous FROM invoices WHERE id = ?`, [id]
       );
@@ -3133,6 +3338,276 @@ app.put('/api/invoices/:id', requireAdmin, async (req, res) => {
       await q.run(`UPDATE sales SET customer_name = ?, customer_contact = ? WHERE invoice_id = ?`, [customer_name, customer_contact, id]);
       await recordMoneyChange(q, id, money, req.user);
       return { id, paid_amount: paid.paid_amount, discount: round2(discount), previous_due: previousDue };
+    });
+    res.json(out);
+  } catch (err) {
+    sendFailure(res, err);
+  }
+});
+
+/* ===========================================================================
+   কিস্তি আদায় — money taken on an instalment plan after the sale. Anyone at
+   the counter may collect; only the admin can remove a payment entered by
+   mistake. The plan closes itself when the balance reaches zero, and opens
+   again if a removed payment leaves something owing.
+   =========================================================================== */
+app.post('/api/installments/:id/payments', async (req, res) => {
+  const id = Number(req.params.id);
+  const amount = round2(Number(req.body?.amount));
+  const note = String(req.body?.note ?? '').trim().slice(0, 200) || null;
+  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'কিস্তি সঠিক নয়।' });
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'টাকা শূন্যের বেশি হতে হবে।' });
+
+  try {
+    const out = await inWriteTx(async (q) => {
+      const m = await planMoney(q, id);
+      if (!m) throw new Refusal(404, 'এই কিস্তিটি আর নেই।');
+      if (m.balance <= PAID_EPSILON) throw new Refusal(409, 'এই কিস্তি পুরো শোধ হয়ে গেছে।');
+      if (amount > m.balance + PAID_EPSILON) {
+        throw new Refusal(400, `টাকা কিস্তির বাকির (${bnNum(m.balance)}) চেয়ে বেশি হতে পারে না।`);
+      }
+      const r = await q.run(
+        `INSERT INTO installment_payments (plan_id, amount, date, time, collected_by, note) VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, amount, todayLocal(), nowLocalTime(), displayName(req.user), note]
+      );
+      const after = await syncPlanStatus(q, id);
+      return { id: r.lastID, balance: after.balance, status: after.plan.status };
+    });
+    res.json(out);
+  } catch (err) {
+    sendFailure(res, err);
+  }
+});
+
+app.delete('/api/installment-payments/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const out = await inWriteTx(async (q) => {
+      const p = await q.get(`SELECT * FROM installment_payments WHERE id = ?`, [id]);
+      if (!p) throw new Refusal(404, 'এই আদায়টি আর নেই।');
+      await q.run(`DELETE FROM installment_payments WHERE id = ?`, [id]);
+      const after = await syncPlanStatus(q, p.plan_id);
+      return { balance: after?.balance ?? 0 };
+    });
+    res.json(out);
+  } catch (err) {
+    sendFailure(res, err);
+  }
+});
+
+// The guarantor and the due day can change after the sale; the money cannot.
+app.put('/api/installments/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const body = req.body || {};
+  const dueDay = Number(body.due_day);
+  if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
+    return res.status(400).json({ error: 'কিস্তির তারিখ (মাসের দিন) ১ থেকে ৩১-এর মধ্যে হতে হবে।' });
+  }
+  try {
+    const r = await run(
+      `UPDATE installment_plans SET guarantor_name = ?, guarantor_contact = ?, customer_address = ?, due_day = ? WHERE id = ?`,
+      [String(body.guarantor_name ?? '').trim().slice(0, 80) || null, String(body.guarantor_contact ?? '').trim().slice(0, 30) || null,
+        String(body.customer_address ?? '').trim().slice(0, 200) || null, dueDay, id]
+    );
+    if (!r.changes) return res.status(404).json({ error: 'এই কিস্তিটি আর নেই।' });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/* ===========================================================================
+   সমিতি — members, their monthly চাঁদা, withdrawals.
+
+   Capital = deposits + adjustments − withdrawals. The চাঁদা owed is counted
+   from the month a member joined to this month (or the month they left), at
+   their monthly amount, less deposits and adjustments. Withdrawals do not
+   create dues: money paid back is not চাঁদা missed.
+
+   Adding, editing, withdrawals, adjustments and removing an entry are the
+   admin's. Collecting চাঁদা is anyone's at the counter.
+   =========================================================================== */
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MEMBER_TX_TYPES = ['deposit', 'withdrawal', 'adjustment'];
+
+function validateMember(body = {}) {
+  const name = String(body.name ?? '').trim().replace(/\s+/g, ' ');
+  if (!name) return { error: 'সদস্যের নাম দিতে হবে।' };
+  if (name.length > 80) return { error: 'নাম অনেক লম্বা (সর্বোচ্চ ৮০ অক্ষর)।' };
+  const join_date = String(body.join_date ?? '').trim();
+  if (!DATE_PATTERN.test(join_date)) return { error: 'যোগদানের তারিখ দিতে হবে।' };
+  const monthly = body.monthly_amount == null || String(body.monthly_amount).trim() === '' ? 2000 : Number(body.monthly_amount);
+  if (!Number.isFinite(monthly) || monthly <= 0) return { error: 'মাসিক চাঁদা শূন্যের বেশি হতে হবে।' };
+  const active = body.status !== 'inactive';
+  const left_date = active ? null : String(body.left_date || todayLocal());
+  if (left_date && !DATE_PATTERN.test(left_date)) return { error: 'ছাড়ার তারিখ সঠিক নয়।' };
+  if (left_date && left_date < join_date) return { error: 'ছাড়ার তারিখ যোগদানের আগে হতে পারে না।' };
+  return {
+    member: {
+      name,
+      phone: String(body.phone ?? '').trim().slice(0, 30) || null,
+      address: String(body.address ?? '').trim().slice(0, 200) || null,
+      join_date,
+      monthly_amount: round2(monthly),
+      status: active ? 'active' : 'inactive',
+      left_date,
+      note: String(body.note ?? '').trim().slice(0, 300) || null,
+    },
+  };
+}
+
+app.post('/api/members', requireAdmin, async (req, res) => {
+  const { error, member } = validateMember(req.body);
+  if (error) return res.status(400).json({ error });
+  try {
+    if (member.phone && (await get(`SELECT id FROM members WHERE phone = ?`, [member.phone]))) {
+      return res.status(409).json({ error: 'এই মোবাইল নম্বরে আগেই একজন সদস্য আছেন।' });
+    }
+    const r = await run(
+      `INSERT INTO members (name, phone, address, join_date, monthly_amount, status, left_date, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [member.name, member.phone, member.address, member.join_date, member.monthly_amount, member.status, member.left_date, member.note]
+    );
+    res.json({ id: r.lastID });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/members/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const { error, member } = validateMember(req.body);
+  if (error) return res.status(400).json({ error });
+  try {
+    const was = await get(`SELECT * FROM members WHERE id = ?`, [id]);
+    if (!was) return res.status(404).json({ error: 'এই সদস্য আর নেই।' });
+    if (member.phone && (await get(`SELECT id FROM members WHERE phone = ? AND id != ?`, [member.phone, id]))) {
+      return res.status(409).json({ error: 'এই মোবাইল নম্বরে আগেই একজন সদস্য আছেন।' });
+    }
+    // A member kept inactive keeps the day they left, not the day of this edit.
+    const leftDate = member.status === 'inactive' && was.status === 'inactive' && !req.body?.left_date ? was.left_date : member.left_date;
+    await run(
+      `UPDATE members SET name = ?, phone = ?, address = ?, join_date = ?, monthly_amount = ?, status = ?, left_date = ?, note = ? WHERE id = ?`,
+      [member.name, member.phone, member.address, member.join_date, member.monthly_amount, member.status, leftDate, member.note, id]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/* চাঁদা for one or more months: { member_id, months: ['2026-11', '2026-12'],
+   note }. One row per month at the member's monthly amount — or `amount` per
+   month when given, for a part payment. A month already paid in full is
+   refused rather than paid twice. */
+app.post('/api/members/deposits', async (req, res) => {
+  const body = req.body || {};
+  const memberId = Number(body.member_id);
+  const months = [...new Set(Array.isArray(body.months) ? body.months.map(String) : [])].sort();
+  const note = String(body.note ?? '').trim().slice(0, 200) || null;
+  if (!months.length) return res.status(400).json({ error: 'অন্তত একটি মাস বেছে নিন।' });
+  if (months.length > 36) return res.status(400).json({ error: 'একবারে সর্বোচ্চ ৩৬ মাসের চাঁদা নেওয়া যায়।' });
+  if (months.some((m) => !MONTH_PATTERN.test(m))) return res.status(400).json({ error: 'মাস সঠিক নয়।' });
+
+  try {
+    const out = await inWriteTx(async (q) => {
+      const member = await q.get(`SELECT * FROM members WHERE id = ?`, [memberId]);
+      if (!member) throw new Refusal(404, 'এই সদস্য আর নেই।');
+      const monthly = Number(member.monthly_amount);
+      const amount = body.amount == null || String(body.amount).trim() === '' ? monthly : round2(Number(body.amount));
+      if (!Number.isFinite(amount) || amount <= 0) throw new Refusal(400, 'টাকা শূন্যের বেশি হতে হবে।');
+
+      const ids = [];
+      for (const month of months) {
+        if (month < String(member.join_date).slice(0, 7)) throw new Refusal(400, `${bnMonth(month)} মাসে ${member.name} সদস্য ছিলেন না।`);
+        const row = await q.get(
+          `SELECT COALESCE(SUM(amount), 0) AS paid FROM member_transactions WHERE member_id = ? AND type = 'deposit' AND month = ?`,
+          [memberId, month]
+        );
+        const left = round2(monthly - Number(row.paid));
+        if (left <= PAID_EPSILON) throw new Refusal(409, `${member.name}-এর ${bnMonth(month)} মাসের চাঁদা আগেই পুরো দেওয়া আছে।`);
+        if (amount > left + PAID_EPSILON) {
+          throw new Refusal(400, `${member.name}-এর ${bnMonth(month)} মাসের বাকি চাঁদা ${bnNum(left)}, এর বেশি নেওয়া যাবে না।`);
+        }
+        const r = await q.run(
+          `INSERT INTO member_transactions (member_id, type, amount, month, date, time, note, received_by) VALUES (?, 'deposit', ?, ?, ?, ?, ?, ?)`,
+          [memberId, amount, month, todayLocal(), nowLocalTime(), note, displayName(req.user)]
+        );
+        ids.push(r.lastID);
+      }
+      return { ids };
+    });
+    res.json(out);
+  } catch (err) {
+    sendFailure(res, err);
+  }
+});
+
+/* A withdrawal or an adjustment, admin only, always with the reason. A
+   withdrawal cannot take out more than the member has in. An adjustment may
+   be negative — a correction — or positive, such as an opening balance from
+   before the software. */
+app.post('/api/members/:id/transactions', requireAdmin, async (req, res) => {
+  const memberId = Number(req.params.id);
+  const body = req.body || {};
+  const type = String(body.type ?? '');
+  const amount = round2(Number(body.amount));
+  const note = String(body.note ?? '').trim().slice(0, 300);
+  const date = String(body.date || todayLocal());
+  if (!MEMBER_TX_TYPES.includes(type) || type === 'deposit') return res.status(400).json({ error: 'লেনদেনের ধরন সঠিক নয়।' });
+  if (!Number.isFinite(amount) || amount === 0) return res.status(400).json({ error: 'টাকা দিতে হবে।' });
+  if (type === 'withdrawal' && amount < 0) return res.status(400).json({ error: 'উত্তোলনের টাকা শূন্যের বেশি হতে হবে।' });
+  if (!note) return res.status(400).json({ error: 'কারণ লিখতে হবে।' });
+  if (!DATE_PATTERN.test(date)) return res.status(400).json({ error: 'তারিখ সঠিক নয়।' });
+
+  try {
+    const out = await inWriteTx(async (q) => {
+      const member = await q.get(`SELECT * FROM members WHERE id = ?`, [memberId]);
+      if (!member) throw new Refusal(404, 'এই সদস্য আর নেই।');
+      const row = await q.get(
+        `SELECT COALESCE(SUM(CASE WHEN type = 'withdrawal' THEN -amount ELSE amount END), 0) AS balance
+           FROM member_transactions WHERE member_id = ?`,
+        [memberId]
+      );
+      const balance = round2(Number(row.balance));
+      if (type === 'withdrawal' && amount > balance + PAID_EPSILON) {
+        throw new Refusal(400, `${member.name}-এর জমা ${bnNum(balance)}, এর বেশি তোলা যাবে না।`);
+      }
+      if (type === 'adjustment' && balance + amount < -PAID_EPSILON) {
+        throw new Refusal(400, `এই সমন্বয়ে ${member.name}-এর জমা শূন্যের নিচে নেমে যায়।`);
+      }
+      const r = await q.run(
+        `INSERT INTO member_transactions (member_id, type, amount, month, date, time, note, received_by) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)`,
+        [memberId, type, amount, date, nowLocalTime(), note, displayName(req.user)]
+      );
+      return { id: r.lastID };
+    });
+    res.json(out);
+  } catch (err) {
+    sendFailure(res, err);
+  }
+});
+
+// For an entry made by mistake. The ledger then reads as if it never was.
+app.delete('/api/member-transactions/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const out = await inWriteTx(async (q) => {
+      const t = await q.get(`SELECT * FROM member_transactions WHERE id = ?`, [id]);
+      if (!t) throw new Refusal(404, 'এই লেনদেন আর নেই।');
+      // Removing a deposit must not leave the member having taken out more
+      // than they have in.
+      if (t.type !== 'withdrawal') {
+        const row = await q.get(
+          `SELECT COALESCE(SUM(CASE WHEN type = 'withdrawal' THEN -amount ELSE amount END), 0) AS balance
+             FROM member_transactions WHERE member_id = ?`,
+          [t.member_id]
+        );
+        if (Number(row.balance) - Number(t.amount) < -PAID_EPSILON) {
+          throw new Refusal(409, 'এটা মুছলে সদস্যের জমা শূন্যের নিচে নেমে যায় — আগে উত্তোলনটি মুছুন।');
+        }
+      }
+      await q.run(`DELETE FROM member_transactions WHERE id = ?`, [id]);
+      return { success: true };
     });
     res.json(out);
   } catch (err) {
