@@ -1,0 +1,33 @@
+{
+  "name": "bondhu-electronics",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "npm run build && node --env-file-if-exists=.env server.js",
+    "build": "npm run vendor && npm run build:css",
+    "vendor": "node scripts/vendor.js",
+    "build:css": "tailwindcss -i src/input.css -o public/css/app.css --minify",
+    "watch:css": "tailwindcss -i src/input.css -o public/css/app.css --watch",
+    "package": "bash scripts/package.sh",
+    "export-turso": "node --env-file=.env scripts/export-turso.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "alpinejs": "^3.17.0",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^4.22.2",
+    "jsonwebtoken": "^9.0.3"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "বন্ধু ইলেকট্রনিক্স এন্ড ফার্নিচার — বিক্রি, স্টক, কিস্তি ও সমিতির হিসাব।",
+  "devDependencies": {
+    "@fontsource/noto-sans-bengali": "^5.3.0",
+    "@tailwindcss/cli": "^4.3.3",
+    "tailwindcss": "^4.3.3"
+  }
+}

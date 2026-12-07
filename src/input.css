@@ -1,0 +1,1368 @@
+@import "tailwindcss";
+
+/* Tailwind v4 scans these for utility classes. */
+@source "../public/index.html";
+@source "../public/js/**/*.js";
+
+/* ---------------------------------------------------------------------------
+   Fonts — vendored locally (see scripts/vendor.js) so receipts render and
+   print identically on every machine, with no network at runtime.
+   --------------------------------------------------------------------------- */
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/noto-sans-bengali-bengali-400-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6,
+    U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC,
+    U+A8F1;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/noto-sans-bengali-bengali-600-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6,
+    U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC,
+    U+A8F1;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/noto-sans-bengali-bengali-700-normal.woff2") format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6,
+    U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC,
+    U+A8F1;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/noto-sans-bengali-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../fonts/noto-sans-bengali-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Noto Sans Bengali";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/noto-sans-bengali-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@theme {
+  --font-sans: "Noto Sans Bengali", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* Brand scale, taken from the green of the shop's paper cash memo
+     (brand-600). White text needs brand-600 or darker:
+
+       brand-600/700 behind white text — buttons, primary actions   (AA)
+       brand-800 as text on white — headings, figures, links      (AAA)
+       brand-950                          the navbar */
+  --color-brand-50: #edf8f0;
+  --color-brand-100: #d3eedb;
+  --color-brand-200: #a9dcb8;
+  --color-brand-300: #74c38f;
+  --color-brand-400: #45a867;
+  --color-brand-500: #2a8f4e;
+  --color-brand-600: #1f7a3f;
+  --color-brand-700: #196636;
+  --color-brand-800: #15532d;
+  --color-brand-900: #124526;
+  --color-brand-950: #0a2817;
+
+  /* Application chrome. The sidebar is the brand scale taken one step past
+     brand-950, so it reads as the same green as the invoice pad rather than a
+     generic dark theme; the workspace is a cool neutral so figures and status
+     colours carry the page, not the background. */
+  --color-sidebar: #0b2a1d;
+  --color-sidebar-line: #ffffff14;
+  --color-canvas: #f3f6f4;
+  --color-ink: #172033;
+
+  /* Motion. One duration and one easing shared by every animation below, so
+     the interface moves as a single system rather than a pile of one-offs. */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ---------------------------------------------------------------------------
+   Components.
+
+   The handful of patterns every page repeats — card, button, input, table,
+   badge, dialog — written once here, so a page is assembled from them rather
+   than restating a twenty-class string on every field. Colour is semantic:
+   green for money in and "available", red for danger and money owed, amber for
+   waiting, blue for information, violet for warranty. A status is always a
+   word as well as a colour.
+   --------------------------------------------------------------------------- */
+@layer components {
+  /* ---- surfaces ---- */
+  .nb-card {
+    @apply rounded-2xl border border-[#e5ebe7] bg-white shadow-[0_1px_2px_#0b2a1d0a,0_8px_24px_-16px_#0b2a1d33];
+  }
+
+  .nb-card-head {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-[#e5ebe7] px-4 py-3.5 sm:px-5;
+  }
+
+  .nb-card-title {
+    @apply flex items-center gap-2.5 text-[15px] font-semibold text-ink;
+  }
+
+  /* The coloured emoji tile in front of a card or dialog title — the same
+     chip the dashboard's quick actions and the sidebar use, so every block on
+     every page is marked the same way. Tint with a bg-[…] class in markup. */
+  .nb-title-icon {
+    @apply grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] bg-green-100 text-[15px] leading-none;
+  }
+
+  .nb-card-body {
+    @apply p-4 sm:p-5;
+  }
+
+  /* ---- page header: where am I, what can I do here ---- */
+  .nb-page-head {
+    @apply mb-5 flex flex-wrap items-center justify-between gap-3;
+  }
+
+  /* The page's own emoji — the one beside it in the sidebar — on a green
+     gradient chip, in the dashboard's KPI-card language. */
+  .nb-page-icon {
+    @apply grid h-11 w-11 shrink-0 place-items-center rounded-[13px] bg-linear-135 from-green-600 to-green-400 text-[21px] leading-none
+      shadow-[0_8px_18px_-8px_#16a34a];
+  }
+
+  .nb-page-titles {
+    @apply flex min-w-0 items-center gap-3.5;
+  }
+
+  .nb-page-title {
+    @apply text-xl font-bold tracking-tight text-ink sm:text-[26px];
+  }
+
+  .nb-page-desc {
+    @apply mt-1 text-sm text-[#6b7a72];
+  }
+
+  /* ---- buttons ---- */
+  .nb-btn {
+    @apply inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border px-3.5 text-sm font-semibold whitespace-nowrap
+      transition-colors outline-none focus-visible:ring-2 focus-visible:ring-green-600 focus-visible:ring-offset-1
+      disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .nb-btn-sm {
+    @apply h-8 gap-1 px-2.5 text-xs;
+  }
+
+  .nb-btn-lg {
+    @apply h-11 px-5;
+  }
+
+  /* Green gradient with a soft green glow: the one thing on a screen that
+     says "press me". */
+  .nb-btn-primary {
+    @apply border-transparent bg-linear-135 from-green-700 to-green-600 text-white shadow-[0_6px_14px_#15803d40]
+      hover:from-green-800 hover:to-green-700;
+  }
+
+  .nb-btn-secondary {
+    @apply border-[#dfe7e2] bg-white text-[#2b3a33] shadow-[0_1px_2px_#0b2a1d0d] hover:border-[#cfdcd4] hover:bg-[#f3f7f4];
+  }
+
+  .nb-btn-ghost {
+    @apply border-transparent bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-800;
+  }
+
+  .nb-btn-danger {
+    @apply border-red-600 bg-red-600 text-white shadow-sm hover:border-red-700 hover:bg-red-700;
+  }
+
+  .nb-btn-danger-soft {
+    @apply border-red-200 bg-white text-red-700 hover:bg-red-50;
+  }
+
+  .nb-btn-warning {
+    @apply border-amber-600 bg-amber-600 text-white shadow-sm hover:border-amber-700 hover:bg-amber-700;
+  }
+
+  /* Icon-only. Always paired with an aria-label in the markup. */
+  .nb-icon-btn {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors outline-none
+      hover:bg-[#eef4f0] hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-green-600;
+  }
+
+  /* A filter toggle. Its lit state comes from aria-pressed, which the markup
+     already sets for screen readers, so the look and the meaning cannot drift. */
+  .nb-chip {
+    @apply inline-flex h-8 items-center gap-1.5 rounded-full border border-[#dfe7e2] bg-white px-3.5 text-xs font-semibold text-slate-600
+      transition-colors outline-none hover:bg-[#f3f7f4] focus-visible:ring-2 focus-visible:ring-green-600;
+  }
+
+  .nb-chip[aria-pressed="true"],
+  .nb-chip[aria-current="page"] {
+    @apply border-green-300 bg-green-50 text-green-800;
+  }
+
+  .nb-chip.is-danger[aria-pressed="true"] {
+    @apply border-red-300 bg-red-50 text-red-700;
+  }
+
+  .nb-chip.is-warning[aria-pressed="true"] {
+    @apply border-amber-300 bg-amber-50 text-amber-800;
+  }
+
+  /* ---- form fields ---- */
+  .nb-label {
+    @apply mb-1.5 block text-[13px] font-medium text-slate-700;
+  }
+
+  .nb-label .nb-opt {
+    @apply font-normal text-slate-400;
+  }
+
+  .nb-req::after {
+    content: " *";
+    @apply text-red-600;
+  }
+
+  /* 16px on phones so iOS does not zoom into the field; 14px from sm up. */
+  .nb-input {
+    @apply block h-10 w-full rounded-[10px] border border-[#dfe7e2] bg-white px-3 text-base text-ink placeholder:text-slate-400
+      transition outline-none hover:border-[#cfdcd4] focus:border-green-600 focus:ring-3 focus:ring-green-600/15 sm:h-9 sm:text-sm
+      read-only:bg-slate-50 read-only:text-slate-500 disabled:bg-slate-50;
+  }
+
+  textarea.nb-input {
+    @apply h-auto resize-y py-2;
+  }
+
+  select.nb-input {
+    @apply pr-8;
+  }
+
+  /* The till's scan boxes: taller, tinted, and the obvious place to look. */
+  .nb-input.is-scan {
+    @apply h-11 border-green-300 bg-green-50/70 text-base font-medium sm:h-11 sm:text-[15px];
+  }
+
+  .nb-input.is-scan-alt {
+    @apply h-11 border-amber-300 bg-amber-50/60 text-base font-medium sm:h-11 sm:text-[15px];
+  }
+
+  .nb-hint {
+    @apply mt-1 text-xs text-slate-500;
+  }
+
+  /* A bordered group inside a form: Customer, Items, Payment… */
+  .nb-section-title {
+    @apply mb-3 text-[13px] font-semibold tracking-wide text-slate-500 uppercase;
+  }
+
+  /* ---- inline notices ---- */
+  .nb-note {
+    @apply rounded-[10px] border px-3 py-2 text-sm;
+  }
+
+  .nb-note.is-danger {
+    @apply border-red-200 bg-red-50 text-red-700;
+  }
+
+  .nb-note.is-warning {
+    @apply border-amber-200 bg-amber-50 text-amber-800;
+  }
+
+  .nb-note.is-info {
+    @apply border-blue-200 bg-blue-50 text-blue-800;
+  }
+
+  .nb-note.is-success {
+    @apply border-green-200 bg-green-50 text-green-800;
+  }
+
+  /* ---- status badges: word first, colour second ---- */
+  .nb-badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ring-1 ring-inset;
+  }
+
+  .nb-badge::before {
+    content: "";
+    @apply h-1.5 w-1.5 rounded-full bg-current opacity-70;
+  }
+
+  .nb-badge.is-plain::before {
+    display: none;
+  }
+
+  .nb-badge.is-success { @apply bg-green-50 text-green-700 ring-green-600/20; }
+  .nb-badge.is-danger { @apply bg-red-50 text-red-700 ring-red-600/20; }
+  .nb-badge.is-warning { @apply bg-amber-50 text-amber-800 ring-amber-600/25; }
+  .nb-badge.is-info { @apply bg-blue-50 text-blue-700 ring-blue-600/20; }
+  .nb-badge.is-violet { @apply bg-violet-50 text-violet-700 ring-violet-600/20; }
+  .nb-badge.is-neutral { @apply bg-slate-100 text-slate-600 ring-slate-500/20; }
+
+  /* A rounded status pill without a ring, for the dashboard's compact lists. */
+  .nb-pill {
+    @apply rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap;
+  }
+
+  .nb-pill.is-success { @apply bg-green-100 text-green-800; }
+  .nb-pill.is-danger { @apply bg-red-100 text-red-700; }
+  .nb-pill.is-warning { @apply bg-amber-100 text-amber-800; }
+  .nb-pill.is-neutral { @apply bg-slate-100 text-slate-600; }
+
+  /* Dashboard quick-action tiles: an icon on a coloured square, lifting on hover. */
+  .nb-qa {
+    @apply block rounded-[14px] border border-[#e5ebe7] p-4 text-left text-sm font-semibold text-ink transition duration-150 outline-none
+      hover:-translate-y-0.5 hover:shadow-[0_8px_18px_-10px_#0006] focus-visible:ring-2 focus-visible:ring-green-600;
+  }
+
+  .nb-qa-icon {
+    @apply mb-2.5 grid h-[38px] w-[38px] place-items-center rounded-[11px] text-lg;
+  }
+
+  /* The dashboard's tables breathe a little more than the working lists. */
+  .nb-table-roomy thead th { @apply px-5 py-2.5; }
+  .nb-table-roomy tbody td { @apply px-5 py-[11px] text-[14px]; }
+  .nb-table-roomy tbody tr:hover td { @apply bg-[#f9fcfa]; }
+
+  /* ---- summary figures ---- */
+  .nb-kpi {
+    @apply flex items-start gap-3 rounded-2xl border border-[#e5ebe7] bg-white p-4 shadow-[0_1px_2px_#0b2a1d0a,0_8px_24px_-16px_#0b2a1d33];
+  }
+
+  /* The dashboard's four headline figures: a solid gradient card, white type,
+     a soft circle in the corner and the icon large and faint behind the sub-line.
+     The colour names the figure (green sales, blue revenue, violet profit, red
+     low stock), so it reads at a glance from across the counter. */
+  .nb-kpi-card {
+    @apply relative overflow-hidden rounded-2xl p-[18px] text-white outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-green-600;
+    box-shadow: 0 10px 24px -10px var(--kpi-shadow);
+  }
+
+  .nb-kpi-card::after {
+    content: "";
+    @apply pointer-events-none absolute -top-[30px] -right-[30px] h-[120px] w-[120px] rounded-full bg-white/[0.12];
+  }
+
+  .nb-kpi-card .nb-kpi-card-label { @apply text-[13px] opacity-90; }
+  .nb-kpi-card .nb-kpi-card-value { @apply mt-1.5 mb-0.5 block text-[28px] leading-tight font-bold tracking-[-0.5px] tabular-nums; }
+  .nb-kpi-card .nb-kpi-card-sub { @apply relative z-[1] block pr-10 text-xs opacity-85; }
+  .nb-kpi-card .nb-kpi-card-icon { @apply absolute right-4 bottom-3 z-[1] text-[30px] opacity-50; }
+
+  .nb-kpi-card.is-green { @apply bg-linear-135 from-green-600 to-green-400; --kpi-shadow: #16a34a; }
+  .nb-kpi-card.is-blue { @apply bg-linear-135 from-blue-600 to-blue-400; --kpi-shadow: #2563eb; }
+  .nb-kpi-card.is-violet { @apply bg-linear-135 from-violet-600 to-purple-400; --kpi-shadow: #7c3aed; }
+  .nb-kpi-card.is-red { @apply bg-linear-135 from-red-600 to-orange-400; --kpi-shadow: #dc2626; }
+  .nb-kpi-card.is-teal { @apply bg-linear-135 from-teal-600 to-teal-400; --kpi-shadow: #0d9488; }
+  .nb-kpi-card.is-amber { @apply bg-linear-135 from-amber-600 to-orange-400; --kpi-shadow: #d97706; }
+
+  /* The same card on working pages, a size down so it heads the page without
+     outweighing the list under it. */
+  .nb-kpi-card.is-compact { @apply p-4; }
+  .nb-kpi-card.is-compact .nb-kpi-card-value { @apply mt-1 text-[22px]; }
+  .nb-kpi-card.is-compact .nb-kpi-card-icon { @apply right-3.5 bottom-2.5 text-[26px]; }
+
+  /* A card that is also a filter or a link lifts on hover, like the quick actions. */
+  button.nb-kpi-card, a.nb-kpi-card { @apply text-left transition duration-150 hover:-translate-y-0.5; }
+
+  /* One cell of a summary strip (Sales History, Expenses): the card's colour at
+     a whisper — a tint and a coloured top edge — since nine full cards in a row
+     would drown the figures they are there to show. */
+  .nb-stat-cell {
+    @apply relative bg-white px-4 py-3;
+    background-image: linear-gradient(160deg, var(--stat-tint, #f0fdf4) 0%, #ffffff 75%);
+  }
+
+  .nb-stat-cell::before {
+    content: "";
+    @apply absolute inset-x-0 top-0 h-[3px];
+    background: var(--stat-edge, #16a34a);
+  }
+
+  .nb-stat-cell.is-green, .nb-stat-card.is-green { --stat-tint: #dcfce7; --stat-edge: linear-gradient(90deg, #16a34a, #4ade80); }
+  .nb-stat-cell.is-blue, .nb-stat-card.is-blue { --stat-tint: #dbeafe; --stat-edge: linear-gradient(90deg, #2563eb, #60a5fa); }
+  .nb-stat-cell.is-violet, .nb-stat-card.is-violet { --stat-tint: #ede9fe; --stat-edge: linear-gradient(90deg, #7c3aed, #c084fc); }
+  .nb-stat-cell.is-red, .nb-stat-card.is-red { --stat-tint: #fee2e2; --stat-edge: linear-gradient(90deg, #dc2626, #fb923c); }
+  .nb-stat-cell.is-amber, .nb-stat-card.is-amber { --stat-tint: #fef3c7; --stat-edge: linear-gradient(90deg, #d97706, #fbbf24); }
+  .nb-stat-cell.is-teal, .nb-stat-card.is-teal { --stat-tint: #ccfbf1; --stat-edge: linear-gradient(90deg, #0d9488, #2dd4bf); }
+
+  .nb-kpi-icon {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg;
+  }
+
+  .nb-kpi-label {
+    @apply text-xs font-medium text-slate-500;
+  }
+
+  .nb-kpi-value {
+    @apply mt-0.5 text-xl font-semibold tracking-tight text-ink tabular-nums sm:text-2xl;
+  }
+
+  .nb-kpi-sub {
+    @apply mt-0.5 text-xs text-slate-500;
+  }
+
+  /* The smaller figures on working pages: the dashboard's palette at a lower
+     volume — a soft tint, a coloured top edge and a coloured figure — so the
+     saturated gradient cards stay the dashboard's headline. */
+  .nb-stat-card {
+    @apply relative overflow-hidden rounded-2xl border border-[#e5ebe7] bg-white px-4 py-3.5
+      shadow-[0_1px_2px_#0b2a1d0a,0_8px_24px_-16px_#0b2a1d33];
+    background-image: linear-gradient(135deg, var(--stat-tint, #f0fdf4) 0%, #ffffff 70%);
+  }
+
+  .nb-stat-card::before {
+    content: "";
+    @apply absolute inset-x-0 top-0 h-[3px];
+    background: var(--stat-edge, #16a34a);
+  }
+
+  .nb-stat-card .nb-stat-label { @apply text-[#5b6b63]; }
+  .nb-stat-card .nb-stat-value { @apply mt-1 text-xl font-bold tracking-tight; color: var(--stat-ink, #172033); }
+
+  .nb-stat-card.is-green { --stat-ink: #15803d; }
+  .nb-stat-card.is-blue { --stat-ink: #1d4ed8; }
+  .nb-stat-card.is-violet { --stat-ink: #6d28d9; }
+  .nb-stat-card.is-red { --stat-ink: #b91c1c; }
+  .nb-stat-card.is-amber { --stat-ink: #b45309; }
+  .nb-stat-card.is-teal { --stat-ink: #0f766e; }
+
+  /* The till's running total: the dashboard's green KPI card, big and white. */
+  .nb-total-card {
+    @apply relative overflow-hidden rounded-2xl bg-linear-135 from-green-700 to-green-500 p-4 text-white shadow-[0_10px_24px_-10px_#16a34a];
+  }
+
+  .nb-total-card::after {
+    content: "";
+    @apply pointer-events-none absolute -top-[30px] -right-[30px] h-[120px] w-[120px] rounded-full bg-white/[0.12];
+  }
+
+  .nb-stat-label {
+    @apply text-[11px] font-semibold tracking-wider text-slate-500 uppercase;
+  }
+
+  .nb-stat-value {
+    @apply mt-0.5 text-base font-semibold text-ink tabular-nums;
+  }
+
+  /* ---- tables ----
+     The wrap scrolls both ways so the header can stick inside it, and so a
+     wide table scrolls on its own on a narrow screen instead of the page. */
+  .nb-table-wrap {
+    @apply max-h-[min(72vh,760px)] overflow-auto;
+  }
+
+  .nb-table {
+    @apply w-full border-separate border-spacing-0 text-left text-[13px];
+  }
+
+  .nb-table thead th {
+    @apply sticky top-0 z-[1] border-b border-[#e5ebe7] bg-[#f7faf8] px-3 py-2.5 text-xs font-semibold whitespace-nowrap text-[#6b7a72];
+  }
+
+  .nb-table thead th:first-child,
+  .nb-table tbody td:first-child {
+    @apply pl-4 sm:pl-5;
+  }
+
+  .nb-table thead th:last-child,
+  .nb-table tbody td:last-child {
+    @apply pr-4 sm:pr-5;
+  }
+
+  .nb-table tbody td {
+    @apply border-b border-[#eef2ef] px-3 py-3 align-top text-slate-700;
+  }
+
+  .nb-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .nb-table tbody tr {
+    @apply transition-colors hover:bg-[#f6fbf7];
+  }
+
+  .nb-table .num {
+    @apply text-right tabular-nums whitespace-nowrap;
+  }
+
+  .nb-table tfoot td {
+    @apply border-t border-[#e5ebe7] bg-[#f7faf8] px-3 py-2.5 font-semibold text-ink;
+  }
+
+  /* The "show all / show less" row under a list, and the row count. */
+  .nb-table-foot {
+    @apply flex flex-wrap items-center justify-between gap-2 border-t border-[#eef2ef] px-4 py-2.5 text-xs text-slate-500 sm:px-5;
+  }
+
+  /* Phone layout for a table: one card per row. */
+  .nb-mcard {
+    @apply rounded-[14px] border border-[#e5ebe7] bg-white p-3.5 shadow-[0_1px_2px_#0b2a1d0a];
+  }
+
+  /* ---- empty, loading, error ---- */
+  .nb-empty {
+    @apply flex flex-col items-center px-4 py-10 text-center;
+  }
+
+  .nb-empty-icon {
+    @apply mb-3 flex h-11 w-11 items-center justify-center rounded-[13px] bg-green-50 text-green-600;
+  }
+
+  .nb-empty-title {
+    @apply text-sm font-semibold text-slate-700;
+  }
+
+  .nb-empty-desc {
+    @apply mt-1 max-w-sm text-xs text-slate-500;
+  }
+
+  .nb-skel {
+    @apply rounded-md bg-slate-200/70;
+    background-image: linear-gradient(90deg, transparent 0, rgba(255, 255, 255, 0.55) 50%, transparent 100%);
+    background-size: 200% 100%;
+    animation: nb-sweep 1.4s linear infinite;
+  }
+
+  /* ---- dialogs ---- */
+  .nb-dialog-backdrop {
+    @apply fixed inset-0 flex items-start justify-center overflow-y-auto bg-slate-900/55 p-4 sm:items-center;
+  }
+
+  .nb-dialog {
+    @apply w-full rounded-2xl bg-white shadow-[0_24px_60px_-20px_#0b2a1d80];
+  }
+
+  .nb-dialog-head {
+    @apply flex items-start justify-between gap-3 border-b border-[#e5ebe7] px-5 py-4;
+  }
+
+  .nb-dialog-title {
+    @apply text-base font-semibold text-ink;
+  }
+
+  .nb-dialog-desc {
+    @apply mt-0.5 text-xs text-slate-500;
+  }
+
+  .nb-dialog-body {
+    @apply space-y-4 px-5 py-4;
+  }
+
+  .nb-dialog-foot {
+    @apply flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t border-[#e5ebe7] bg-[#f7faf8] px-5 py-3;
+  }
+
+  /* ---- menus (profile, row actions, search results) ---- */
+  .nb-menu {
+    @apply rounded-xl border border-[#e5ebe7] bg-white py-1 text-sm shadow-[0_16px_40px_-16px_#0b2a1d59];
+  }
+
+  .nb-menu-item {
+    @apply flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 outline-none hover:bg-[#f3f7f4] focus-visible:bg-[#f3f7f4];
+  }
+
+  /* ---- sidebar ---- */
+  .nb-nav-item {
+    @apply relative flex h-10 w-full items-center gap-[11px] rounded-[10px] px-3 text-left text-[13.5px] font-medium text-[#c6dccf]
+      transition-colors outline-none hover:bg-white/[0.06] hover:text-white focus-visible:ring-2 focus-visible:ring-green-400;
+  }
+
+  /* The icon sits on a small chip of its own. */
+  .nb-nav-icon {
+    @apply grid h-[26px] w-[26px] shrink-0 place-items-center rounded-lg bg-white/[0.0625] text-[13px] leading-none;
+  }
+
+  /* Colour emoji used as icons: the system's emoji font first, so they come
+     out in colour rather than as the text face's monochrome glyphs. */
+  .nb-emoji {
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
+    font-style: normal;
+    line-height: 1;
+  }
+
+  /* The topbar search, as a soft pill. */
+  .nb-search {
+    @apply block h-[38px] w-full rounded-[10px] border border-[#e5ebe7] bg-[#f7faf8] pr-3 pl-9 text-sm text-ink transition outline-none
+      placeholder:text-[#6b7a72] hover:border-[#d5ddd8] focus:border-green-600 focus:bg-white focus:ring-3 focus:ring-green-600/15;
+  }
+
+  .nb-nav-item[aria-current="page"] {
+    @apply text-white;
+    background: linear-gradient(90deg, #22c55e33, #22c55e0d);
+    box-shadow: inset 3px 0 #22c55e;
+  }
+
+  .nb-nav-item[aria-current="page"] .nb-nav-icon {
+    @apply bg-green-500/20 text-green-300;
+  }
+
+  .nb-nav-sub {
+    @apply h-8 pl-12 text-[13px] text-[#8fb1a0];
+  }
+
+  .nb-nav-count {
+    @apply ml-auto rounded-full px-1.5 py-px text-[10px] font-bold tabular-nums;
+  }
+}
+
+/* The sidebar collapsed to its icons (desktop only). Labels go, and each item
+   names itself in a tooltip instead — built from the same aria-label a screen
+   reader uses, so the two always agree. */
+@media (min-width: 1024px) {
+  .is-collapsed .nb-nav-label,
+  .is-collapsed .nb-nav-count,
+  .is-collapsed .nb-nav-chevron,
+  .is-collapsed .nb-nav-children,
+  .is-collapsed .nb-side-hide {
+    display: none !important;
+  }
+
+  /* Eleven icons always fit, and a scroll box would clip the tooltips. */
+  .is-collapsed .nb-side-nav {
+    overflow: visible;
+  }
+
+  .is-collapsed .nb-nav-item {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .is-collapsed [data-tip]:hover::after,
+  .is-collapsed [data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #0f172a;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+    pointer-events: none;
+    z-index: 60;
+  }
+}
+
+/* Alpine elements carrying x-cloak stay hidden until Alpine boots, so the raw
+   template never flashes on a slow load. */
+[x-cloak] {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Motion.
+
+   Everything here is entrance or feedback: content settling into place once,
+   and controls acknowledging a press. Nothing loops, nothing moves while the
+   shopkeeper is trying to read a figure.
+
+   Two hard rules, enforced at the bottom of this file:
+     - `prefers-reduced-motion` switches all of it off;
+     - printing switches all of it off, so a sheet can never be captured
+       mid-animation.
+   --------------------------------------------------------------------------- */
+@keyframes nb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nb-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nb-toast {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nb-sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Content settling in. The stagger is small on purpose — this is a till, not
+   a landing page; the last card lands within a quarter second. */
+.nb-rise {
+  animation: nb-rise 0.42s var(--ease-out-soft) both;
+}
+
+.nb-stagger > * {
+  animation: nb-rise 0.42s var(--ease-out-soft) both;
+}
+
+.nb-stagger > *:nth-child(1) { animation-delay: 0.02s; }
+.nb-stagger > *:nth-child(2) { animation-delay: 0.07s; }
+.nb-stagger > *:nth-child(3) { animation-delay: 0.12s; }
+.nb-stagger > *:nth-child(4) { animation-delay: 0.17s; }
+
+/* Panels that swap in place (the sale/dealer forms, the invoice sheet). */
+.nb-pop {
+  animation: nb-pop 0.28s var(--ease-out-soft) both;
+}
+
+.nb-toast {
+  animation: nb-toast 0.32s var(--ease-out-soft) both;
+}
+
+/* Cards lift slightly under the cursor, and settle back on touch/press. */
+.nb-lift {
+  transition:
+    transform 0.18s var(--ease-out-soft),
+    box-shadow 0.18s var(--ease-out-soft),
+    border-color 0.18s var(--ease-out-soft);
+}
+
+.nb-lift:hover {
+  transform: translateY(-2px);
+}
+
+/* Buttons give way under the press — the cheapest possible "it registered". */
+.nb-press {
+  transition:
+    transform 0.12s var(--ease-out-soft),
+    background-color 0.18s var(--ease-out-soft),
+    box-shadow 0.18s var(--ease-out-soft),
+    color 0.18s var(--ease-out-soft);
+}
+
+.nb-press:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Table rows warm up under the cursor rather than snapping. */
+.nb-row {
+  transition: background-color 0.15s var(--ease-out-soft);
+}
+
+/* Loading placeholder: a sweep across the text instead of a blinking block. */
+.nb-loading {
+  background: linear-gradient(90deg, #94a3b8 20%, #cbd5e1 40%, #94a3b8 60%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: nb-sweep 1.6s linear infinite;
+}
+
+/* The low-stock card is the one thing allowed to keep asking for attention,
+   and only when something is actually low. */
+.nb-alert {
+  position: relative;
+}
+
+.nb-alert::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid #f87171;
+  opacity: 0;
+  animation: nb-alert-ring 2.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes nb-alert-ring {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+/* Respect the OS setting. Entrances collapse to their finished state rather
+   than being removed, so nothing is left invisible. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .nb-lift:hover,
+  .nb-press:active {
+    transform: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Invoice — the printable money receipt.
+
+   Written as plain CSS rather than utility classes on purpose: the sheet has
+   to come out of the printer at fixed proportions with exact colours, and one
+   named block is easier to keep in sync with the shop's paper stationery than
+   a long class string spread across the markup.
+   --------------------------------------------------------------------------- */
+:root {
+  /* Same value as --color-brand-500: screen and paper share one green. */
+  --inv-green: var(--color-brand-500, #8cc63f);
+  --inv-line: #8f8f8f;
+  --inv-line-soft: #c9c9c9;
+  --inv-ink: #1f2937;
+  --inv-muted: #4b5563;
+}
+
+.inv-paper {
+  background: #fff;
+  color: var(--inv-ink);
+  padding: 6px 2px 2px;
+  /* Positions the DUE / PAID stamp against the sheet, not the viewport. */
+  position: relative;
+}
+
+.inv-title {
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  margin-bottom: 0.6rem;
+}
+
+.inv-sheet {
+  border: 1px solid var(--inv-line);
+}
+
+/* ---- DUE / PAID stamp ----
+
+   Outlined rather than filled, and coloured with the border and the text. The
+   print dialog drops background colours by default — a filled badge comes out
+   of the printer as white-on-white, and the shopkeeper only finds out from the
+   customer's copy. Borders and text colour print regardless.
+
+   Positioned against .inv-paper, on the centred "Invoice" title's line, where
+   the sheet is empty. Inside the masthead it landed across the shop's own name:
+   the logo, name, address, mobiles and email already fill that band edge to
+   edge, and there is no free corner in it at any invoice width. */
+.inv-stamp {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  padding: 0.12rem 0.55rem;
+  border: 2px solid currentColor;
+  border-radius: 0.3rem;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.5;
+  /* Rotated the way a rubber stamp lands, which is what this stands in for. */
+  transform: rotate(-8deg);
+}
+
+.inv-stamp.is-due {
+  color: #b91c1c;
+}
+
+.inv-stamp.is-paid {
+  color: #15803d;
+}
+
+/* ---- masthead: logo | shop identity ---- */
+.inv-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  border-bottom: 1px solid var(--inv-line);
+}
+
+.inv-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.7rem 0.5rem;
+  border-right: 1px solid var(--inv-line);
+}
+
+.inv-logo-img {
+  display: block;
+  width: 4.6rem;
+  height: 4.6rem;
+}
+
+/* Centred, as on the shop's paper cash memo. */
+.inv-org {
+  padding: 0.7rem 0.85rem;
+  text-align: center;
+}
+
+.inv-org-name {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--color-brand-700);
+}
+
+.inv-org-tagline {
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.inv-org-line {
+  font-size: 0.68rem;
+  line-height: 1.5;
+  color: var(--inv-muted);
+}
+
+/* ---- two-column bands (Bill To | Invoice Details) ---- */
+.inv-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.inv-bars > * {
+  background: var(--inv-green);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.3rem 0.75rem;
+}
+
+.inv-bars > *:last-child {
+  text-align: right;
+}
+
+/* The party row is the only split band with a visible divider — the green
+   bars above it read as one continuous strip, as on the printed pad. */
+.inv-parties > * + *,
+.inv-footer > * + *,
+.inv-sign > * + * {
+  border-left: 1px solid var(--inv-line);
+}
+
+.inv-parties > * {
+  padding: 0.6rem 0.75rem;
+  min-height: 4.2rem;
+}
+
+.inv-party-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--inv-ink);
+}
+
+.inv-party-line {
+  font-size: 0.72rem;
+  color: var(--inv-muted);
+  margin-top: 0.3rem;
+}
+
+.inv-party-line:first-child {
+  margin-top: 0;
+}
+
+/* Room to write a name or number in by hand on a receipt printed without one. */
+.inv-blank {
+  display: inline-block;
+  min-width: 45mm;
+  border-bottom: 1px dotted currentColor;
+  vertical-align: bottom;
+}
+
+.inv-meta {
+  text-align: right;
+  font-size: 0.72rem;
+  color: var(--inv-muted);
+}
+
+.inv-meta p + p {
+  margin-top: 0.3rem;
+}
+
+.inv-meta strong {
+  color: var(--inv-ink);
+  font-weight: 600;
+}
+
+/* ---- item lines ---- */
+.inv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+  border-top: 1px solid var(--inv-line);
+}
+
+.inv-table thead th {
+  background: var(--inv-green);
+  color: #fff;
+  font-weight: 700;
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+}
+
+.inv-table tbody td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--inv-line-soft);
+  vertical-align: top;
+}
+
+.inv-table th + th,
+.inv-table td + td {
+  border-left: 1px solid var(--inv-line-soft);
+}
+
+.inv-table .col-idx {
+  width: 7%;
+  text-align: center;
+}
+
+.inv-table .col-qty {
+  width: 15%;
+  text-align: center;
+}
+
+.inv-table .col-rate,
+.inv-table .col-amount {
+  width: 18%;
+  text-align: right;
+}
+
+/* The receipt's payment history: a second, smaller table under the totals. */
+.inv-payments-title {
+  padding: 0.5rem 0.75rem 0.3rem;
+  border-top: 1px solid var(--inv-line);
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--inv-muted);
+}
+
+.inv-table .col-money {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Warranty under the item name. A sub-line rather than a sixth column, because
+   the column widths above are fixed percentages and "Item name" is the only one
+   holding prose — it is the column a new one would squeeze. */
+.inv-item-warranty {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.62rem;
+  color: var(--inv-muted);
+}
+
+/* The serial sits with the warranty under the item name, not in a column of
+   its own: the column widths are fixed percentages and Item name is the only
+   prose column, so a sixth column would squeeze it. Darker than the warranty
+   line and tabular, because this is the string a customer reads back over the
+   phone and a digit misread is a warranty refused. */
+.inv-item-serial {
+  display: block;
+  /* Several units' serials come as one text, a line each. */
+  white-space: pre-line;
+  margin-top: 0.1rem;
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--inv-ink);
+  /* A run of IMEIs has no spaces to break at; wrap inside Item name rather
+     than push the price columns off the sheet. */
+  overflow-wrap: anywhere;
+}
+
+/* Keeps a one-line invoice from collapsing to a sliver: the item block always
+   occupies a sensible share of the sheet, as a pre-printed pad would. */
+.inv-fill-row td {
+  height: 3.6rem;
+  border-bottom: 1px solid var(--inv-line);
+}
+
+/* ---- totals ---- */
+.inv-footer > * {
+  padding: 0.6rem 0.75rem;
+}
+
+.inv-words-label,
+.inv-terms-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--inv-muted);
+}
+
+.inv-words-value {
+  font-size: 0.74rem;
+  font-weight: 600;
+  margin-top: 0.25rem;
+}
+
+.inv-total-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.74rem;
+  color: var(--inv-muted);
+}
+
+.inv-total-line + .inv-total-line {
+  margin-top: 0.35rem;
+}
+
+/* What is still owed, said as plainly on the paper as the total is. */
+.inv-total-line.is-due {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.inv-total-line.is-grand {
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--inv-line);
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--inv-ink);
+}
+
+/* ---- terms and signature ---- */
+.inv-sign {
+  border-top: 1px solid var(--inv-line);
+}
+
+.inv-sign > * {
+  padding: 0.6rem 0.75rem;
+}
+
+.inv-terms-list {
+  margin-top: 0.3rem;
+  font-size: 0.68rem;
+  color: var(--inv-muted);
+  line-height: 1.6;
+}
+
+.inv-signature {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: center;
+  min-height: 4.5rem;
+}
+
+.inv-signature-name {
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* Who made the sale, written where they sign: the auto margin takes the
+   block's spare height, so the name rests right on the line. */
+.inv-signature-seller {
+  margin-top: auto;
+  padding-bottom: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--inv-ink, #1f2937);
+}
+
+.inv-signature-rule {
+  border-top: 1px solid var(--inv-line);
+  padding-top: 0.25rem;
+  font-size: 0.68rem;
+  color: var(--inv-muted);
+}
+
+.inv-thanks {
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--inv-muted);
+  margin-top: 0.5rem;
+}
+
+.inv-credit {
+  text-align: center;
+  font-size: 0.6rem;
+  color: var(--inv-muted);
+  margin-top: 0.15rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Receipt — print.
+
+   The old rules used `visibility: hidden`, which hides ink but keeps layout
+   space, and positioned the receipt absolutely inside a `fixed` + scrollable
+   ancestor. That combination is what produced the blank/overflowing second
+   page. Here the receipt modal is a direct child of <body>, so everything else
+   can simply be removed from the layout with `display: none`.
+
+   Scoped to body.receipt-open so a stray Ctrl+P on the dashboard does not
+   print an empty receipt.
+   --------------------------------------------------------------------------- */
+@page {
+  size: A4 portrait;
+  /* Modest page margin because the sheet keeps its own inner padding, exactly
+     as it appears on screen. */
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    background: #fff !important;
+  }
+
+  body.receipt-open > *:not(#receipt-modal) {
+    display: none !important;
+  }
+
+  /* Undo the overlay: no fixed positioning, no dim backdrop, no padding. */
+  #receipt-modal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    opacity: 1 !important;
+    background: none !important;
+    padding: 0 !important;
+  }
+
+  /* Undo the scrolling/clipping card shell. `overflow: visible` here is the
+     fix for content being cut off at the bottom in Chrome.
+
+     The margin reset matters as much as the rest: the print viewport for A4 is
+     ~794px wide, so Tailwind's `sm:` breakpoint still matches while printing
+     and `sm:my-4` would silently add 8.4mm — enough on its own to push the
+     sheet onto a second page. */
+  #receipt-modal .modal-card {
+    max-width: none !important;
+    max-height: none !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* The sheet keeps the border, padding and type scale it has on screen, so
+     the print is the preview — no separate print typography to drift out of
+     sync. It sizes to its content rather than stretching to fill A4: a short
+     receipt should look compact, not pulled apart with a gap in the middle.
+     A4 printable height here is 277mm, far more than a receipt needs. */
+  #receipt-paper {
+    min-height: 0;
+    border: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    /* Without this, browsers drop background fills by default and the dark
+       table header / blue address bar print as white-on-white. */
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* A printed report keeps its cards' colour: browsers drop background fills
+     by default, which would leave white figures on white paper. */
+  .nb-kpi-card,
+  .nb-stat-cell,
+  .nb-stat-cell::before {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+    box-shadow: none !important;
+  }
+
+  /* Never split these across pages. */
+  thead,
+  tr,
+  .inv-head,
+  .inv-bars,
+  .inv-parties,
+  .inv-footer,
+  .inv-sign {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* The print path fires two animation frames after the modal opens, which is
+     sooner than any entrance here finishes. Without this reset a sheet could
+     be captured half-faded or a few pixels off. */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  #receipt-modal,
+  #receipt-modal .modal-card,
+  #receipt-paper {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .nb-alert::after {
+    display: none !important;
+  }
+
+  /* A report printed from its page: the sidebar and topbar are no-print, and
+     the tables drop their scroll box so every row reaches the paper. */
+  .nb-table-wrap {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .nb-table thead th {
+    position: static !important;
+  }
+
+  .nb-card {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

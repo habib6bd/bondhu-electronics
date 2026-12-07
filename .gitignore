@@ -1,0 +1,16 @@
+node_modules/
+shop.db
+shop.db.bak-*
+.DS_Store
+*.log
+# local environment
+.env
+.vercel
+
+# cPanel upload bundle
+.deploy/
+bondhu-deploy.zip
+shop-from-turso.db
+netbazar.db
+*.db-wal
+*.db-shm
