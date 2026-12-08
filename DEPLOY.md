@@ -1,7 +1,11 @@
-# Deploying NetBazar — Turso + Vercel
+# Deploying Bondhu Electronics — Turso + Vercel
 
 A step-by-step guide to putting the shop database on **Turso** (hosted SQLite) and the
 app on **Vercel**. Both have free tiers that comfortably fit one shop.
+
+For now this is the **client demo**. The shop's real site is planned for cPanel — see
+[DEPLOY-CPANEL.md](DEPLOY-CPANEL.md). To fill the demo with sample data, see
+[5b. Demo data](#5b-demo-data).
 
 Read [Before you start](#before-you-start) first — there is one decision to make that is
 hard to undo.
@@ -16,6 +20,7 @@ hard to undo.
 - [3. Push the code to GitHub](#3-push-the-code-to-github)
 - [4. Deploy on Vercel](#4-deploy-on-vercel)
 - [5. First login](#5-first-login)
+- [5b. Demo data](#5b-demo-data)
 - [6. A custom domain](#6-a-custom-domain)
 - [Running locally afterwards](#running-locally-afterwards)
 - [Backups](#backups)
@@ -63,8 +68,8 @@ browser. The CLI is only required to upload an existing `shop.db`.
 ### Route A — in the browser (no install)
 
 1. Go to [turso.tech](https://turso.tech) and sign in with GitHub.
-2. **Create Database**, name it `netbazar`, and pick a **location** — see below.
-3. On its page, copy the **URL** — it looks like `libsql://netbazar-yourorg.turso.io`.
+2. **Create Database**, name it `bondhu`, and pick a **location** — see below.
+3. On its page, copy the **URL** — it looks like `libsql://bondhu-yourorg.turso.io`.
 4. **Create Token** and copy that too.
 
 Those are `DATABASE_URL` and `DATABASE_AUTH_TOKEN`. Skip to
@@ -90,8 +95,8 @@ Still not found? It installs to `~/.turso/turso`, so call it directly:
 Then create the database. Run this **from the project folder** so it picks up `shop.db`:
 
 ```bash
-turso db create netbazar --from-file shop.db      # with your existing data
-turso db create netbazar                          # or empty
+turso db create bondhu --from-file shop.db      # with your existing data
+turso db create bondhu                          # or empty
 ```
 
 `--from-file` uploads your current products, sales and purchases; your local `shop.db` is
@@ -103,8 +108,8 @@ app** — if the existing data is test data, start empty rather than importing i
 If you used the CLI (Route B), these print the same two values the dashboard shows:
 
 ```bash
-turso db show netbazar --url
-turso db tokens create netbazar
+turso db show bondhu --url
+turso db tokens create bondhu
 ```
 
 Keep both to hand — they go into Vercel in step 4. **The token is a password to your business data; do not commit it
@@ -153,8 +158,8 @@ Copy the long hex string it prints.
 `shop.db` and `.env` are gitignored, so your data and secrets stay out of the repository.
 
 ```bash
-git remote add origin https://github.com/YOUR-USERNAME/netbazar.git
-git push -u origin netbazar
+git remote add origin https://github.com/YOUR-USERNAME/bondhu-electronics.git
+git push -u origin main
 ```
 
 Make the repository **private** unless you have a reason not to.
@@ -175,7 +180,7 @@ Make the repository **private** unless you have a reason not to.
 | `ADMIN_EMAIL` | the email you want to log in with |
 | `ADMIN_PASSWORD` | a strong password |
 
-**Four variables, that is all.**
+**Five variables, that is all.**
 
 **Do not add `TZ` or `NODE_ENV`.** Vercel reserves both names and rejects them with *"The
 name of your Environment Variable is reserved"*. Neither is needed:
@@ -204,8 +209,27 @@ Open the URL Vercel gives you (`something.vercel.app`) and sign in.
   a bcrypt hash.
 - **Started empty?** Use `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 
-**Then change the password from the dashboard** (the **Password** button in the top bar),
+**Then change the password** (top-right account menu → **পাসওয়ার্ড বদলান**),
 so the real password is not sitting in Vercel's environment variables.
+
+---
+
+## 5b. Demo data
+
+To show the client a shop that already has products, memos, instalments and somitee
+members in it, run the seed script **from your own computer** against the live site. It
+logs in with the admin account and adds everything through the app's own API:
+
+```bash
+BASE_URL=https://your-app.vercel.app \
+ADMIN_EMAIL=the-admin-email ADMIN_PASSWORD=the-admin-password \
+npm run seed:demo
+```
+
+- It only runs on an empty shop. If there are already products or sales, it stops and
+  changes nothing.
+- Sale dates are counted back from the day it runs, so seed shortly before the demo.
+- To start again, delete and recreate the Turso database, redeploy, and seed again.
 
 ---
 
@@ -248,7 +272,7 @@ node --env-file=.env server.js
 Turso keeps its own point-in-time backups, but keep your own copy too:
 
 ```bash
-turso db shell netbazar ".dump" > netbazar-$(date +%F).sql
+turso db shell bondhu ".dump" > bondhu-$(date +%F).sql
 ```
 
 For the local file, the `sqlite3` CLI is usually not installed on a shop PC, so use the
@@ -270,14 +294,14 @@ variable does not redeploy on its own, so the old build keeps failing until you 
 
 **"Database unavailable" on every page**
 The database opened but the tables could not be created — usually an auth token that is
-valid but lacks write access. Reissue it with `turso db tokens create netbazar`.
+valid but lacks write access. Reissue it with `turso db tokens create bondhu`.
 
 **Logged out constantly, or after every deploy**
 `JWT_SECRET` is missing, so each instance signs cookies differently. Set it and redeploy.
 
 **"Invalid email or password" with the right password**
 If you imported a database, the account is whatever was in it — `ADMIN_EMAIL` is ignored
-when an admin already exists. Check with `turso db shell netbazar "SELECT email FROM admin"`.
+when an admin already exists. Check with `turso db shell bondhu "SELECT email FROM admin"`.
 
 **`turso: command not found` right after installing it**
 The installer appends to `~/.bashrc`, which the terminal you are in has already read. Run

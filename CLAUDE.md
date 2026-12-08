@@ -85,4 +85,4 @@ curl and a cookie jar (`POST /api/login`, then the other routes).
   - The somitee member list and start date.
 - **Known gap:** number inputs (`type="number"`) accept only ASCII digits, so Bangla-digit
   typing is not supported yet.
-- `README.md` and `DEPLOY.md` still describe NetBazar and need rewriting before deploy.
+- `README.md`, `DEPLOY.md` and `DEPLOY-CPANEL.md` were rewritten for this shop on 2026-12-08.

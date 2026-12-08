@@ -11,6 +11,5 @@ shop.db.bak-*
 .deploy/
 bondhu-deploy.zip
 shop-from-turso.db
-netbazar.db
 *.db-wal
 *.db-shm
